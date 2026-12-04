@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   const VC = window.VC;
-  const STORE_KEY = 'nissei-creators-mockup-v1';
+  const STORE_KEY = 'nissei-creators-mockup-v2';
 
   // ---------------------------------------------------------------- estado
   const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -18,6 +18,14 @@
       consent: { email: true, whatsapp: true, partners: false },
     },
     joined: ['k1'],
+    // cupom único por campanha (prefixo da campanha + nome); BRUNA10 é o cupom permanente do programa
+    campCoupons: { k1: 'VERAO-BRUNA' },
+    joinReq: {},            // { campanhaId: 'pendente' | 'aprovado' | 'recusado' } (campanhas com aprovação)
+    myPosts: [               // links de conteúdo registrados pela criadora
+      { id: 'p1', campaign: 'k1', url: 'https://instagram.com/reel/bruna-protetor', net: 'Instagram', format: 'Reels', date: '06/03', status: 'validado' },
+      { id: 'p2', campaign: 'k1', url: 'https://tiktok.com/@brunatakeda/video/agua-micelar', net: 'TikTok', format: 'Vídeo', date: '10/03', status: 'registrado' },
+    ],
+    invoices: { 'Fevereiro/2027': { status: 'dispensada', note: 'RPA emitido pela Nissei' } },
     academy: { a1: true, a2: true, a3: true },
     onboarding: { video: true, firstPost: true, firstSale: true, profile: false },
     campaigns: clone(VC.CAMPAIGNS),

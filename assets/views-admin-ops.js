@@ -94,6 +94,9 @@
     s.contentTags = s.contentTags && typeof s.contentTags === 'object' ? s.contentTags : {};
     s.categories = arr(s.categories).length ? s.categories : App.clone(VC.CATEGORIES);
     s.deliveries = arr(s.deliveries); s.orders = arr(s.orders); s.statements = arr(s.statements);
+    s.invDecisions = s.invDecisions && typeof s.invDecisions === 'object' ? s.invDecisions : {};
+    s.invoices = s.invoices && typeof s.invoices === 'object' ? s.invoices : {};
+    s.apiCheck = s.apiCheck && typeof s.apiCheck === 'object' ? s.apiCheck : {};
     s.pubFix = s.pubFix || {}; s.prizeDelivered = s.prizeDelivered || { 1: true, 2: true };
     s.prizes = arr(s.prizes).length ? s.prizes : ORIG_PRIZES.map((p, i) => Object.assign({}, p, { value: PRIZE_VALUE[i] }));
     s.challenges = arr(s.challenges).length ? s.challenges : [
@@ -114,6 +117,23 @@
     return s;
   };
   const addWa = (who, tpl, text) => { S().waLog.unshift({ at: stamp(), who, tpl, text }); };
+
+  // ------------------------------------------------------------ notas fiscais (MEI e empresa)
+  const INV_M = 'Março/2027';
+  const INV_TAG = { pendente: ['sun', 'Pendente'], enviada: ['teal', 'Enviada'], aprovada: ['leaf', 'Aprovada'], recusada: ['coral', 'Recusada'] };
+  const isMeiType = (t) => /MEI|empresa|CNPJ/i.test(String(t || ''));
+  const invBase = (id) => { const h = ((id * 37 + 11) % 97) % 10; return h < 2 ? 'pendente' : h < 4 ? 'enviada' : h < 9 ? 'aprovada' : 'recusada'; };
+  const isMeiRow = (r) => r.c.me ? isMeiType(S().me && S().me.payType) : r.c.id % 10 < 3; // cerca de 30% dos favorecidos
+  const wtOf = (r) => r.c.me ? 1 : r.w;
+  const invOf = (r) => {
+    const s = S();
+    if (r.c.me) { const iv = s.invoices[INV_M]; return { st: iv && INV_TAG[iv.status] ? iv.status : 'pendente', note: iv && iv.note || '', file: iv && iv.file || '', number: iv && iv.number || '', value: iv && iv.value || '' }; }
+    const d = s.invDecisions[r.id]; return d && INV_TAG[d.status] ? d : { st: invBase(r.id), note: '' };
+  };
+  const invDecide = (r, st, note) => {
+    const s = S(); s.invDecisions[r.id] = { status: st, st, note: note || '', at: stamp() };
+    if (r.c.me) s.invoices[INV_M] = Object.assign({}, s.invoices[INV_M], { status: st, note: note || '' });
+  };
 
   // ------------------------------------------------------------ modelo de comissão (fonte única de números)
   // Mix de vendas por categoria (mesmo critério do painel geral). Taxas sempre de S().categories via App.rateOf
@@ -152,11 +172,12 @@
       rows.push(r);
     });
     const hold = s.closing.hold;
-    rows.forEach((r) => { r.held = hold[r.id] === true; r.pay = !r.held && r.total >= MIN_PAY; r.carry = !r.held && r.total < MIN_PAY; });
+    rows.forEach((r) => { r.held = hold[r.id] === true; r.waitInv = !r.held && isMeiRow(r) && invOf(r).st !== 'aprovada'; r.pay = !r.held && !r.waitInv && r.total >= MIN_PAY; r.carry = !r.held && !r.waitInv && r.total < MIN_PAY; });
     rows.sort((a, b) => (b.c.me ? 1 : 0) - (a.c.me ? 1 : 0) || b.total - a.total);
     const sum = (f) => rows.reduce((a, r) => a + f(r) * r.w, 0);
     const T = { gross: sum((r) => r.gross), cancel: sum((r) => r.cancel), net: sum((r) => r.net), orders: Math.round(sum((r) => r.orders)), total: sum((r) => r.total), base: sum((r) => r.base), bonus: sum((r) => r.bonus),
       payable: sum((r) => r.pay ? r.total : 0), payCount: Math.round(sum((r) => r.pay ? 1 : 0)), carry: sum((r) => r.carry ? r.total : 0), carryCount: Math.round(sum((r) => r.carry ? 1 : 0)),
+      waitInv: sum((r) => r.waitInv ? r.total : 0), waitInvCount: Math.round(sum((r) => r.waitInv ? 1 : 0)),
       held: sum((r) => r.held ? r.total : 0), heldCount: Math.round(sum((r) => r.held ? 1 : 0)), sellers: Math.round(sum(() => 1)) };
     T.eff = T.net ? T.total / T.net * 100 : 0;
     return { rows, byCat, T };
@@ -190,6 +211,65 @@
     return T;
   };
   const logRows = () => S().ecomLog.map((l) => typeof l === 'string' ? { at: '', who: l, what: '' } : l);
+
+  // ------------------------------------------------------------ relatórios por período
+  const PER = [['fev', 'Fevereiro/2027'], ['mar', 'Março/2027 (parcial até 13/03)'], ['all', 'Desde o lançamento']];
+  // campanhas por período vêm do estado: encerradas = fevereiro, ativas = março; rascunhos ficam de fora
+  const perCamps = () => { const cs = arr(S().campaigns); const fev = cs.filter((c) => c.status === 'encerrada').map((c) => c.id); const mar = cs.filter((c) => c.status === 'ativa').map((c) => c.id); return { fev, mar, all: fev.concat(mar) }; };
+  const NOCAMP = 0.08; // parte das vendas feita com o cupom permanente, fora de campanhas
+  const JOIN_LBL = { auto: 'Automática', aprovacao: 'Com aprovação', convite: 'Por convite' };
+  const noAcc = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const campOf = (id) => App.campaign(id) || VC.CAMPAIGNS.find((x) => x.id === id) || null;
+  const couponsOf = (c, per) => {
+    const s = S(); const ids = perCamps()[per] || [];
+    let list = [];
+    if (c.me) list = Object.keys(s.campCoupons && typeof s.campCoupons === 'object' ? s.campCoupons : {}).filter((id) => ids.indexOf(id) >= 0).map((id) => s.campCoupons[id]);
+    else {
+      const mine = [c.type === 'permutado' ? 'k3' : 'k1']; if (c.type === 'afiliado' && c.id % 3 === 0) mine.push('k2'); if (c.id % 2 === 0) mine.push('k4');
+      list = mine.filter((id) => ids.indexOf(id) >= 0).map((id) => { const k2 = campOf(id); return (k2 && k2.prefix ? k2.prefix + '-' : '') + noAcc(c.first); });
+    }
+    const perm = c.me ? s.me.coupon : c.coupon; if (perm) list.push(perm);
+    return list;
+  };
+  const periodData = (per, F) => {
+    const s = S(); const T = F.T; const rows = F.m.rows;
+    const st = arr(s.statements).find((x) => /^Fev/.test(x.m)) || { orders: 21, sales: 2210, comm: 168.4 };
+    // fevereiro: divisão coerente do total já pago (FEB) entre quem entrou até fevereiro, ponderada por desempenho de março
+    const cand = rows.filter((r) => !r.c.me && /^\d{2}\/02$/.test(r.c.joined || '')).sort((a, b) => (a.id * 37 % 101) - (b.id * 37 % 101));
+    let acc = 0; const pick = []; cand.forEach((r) => { if (acc < FEB.creators - 1) { pick.push(r); acc += r.w; } });
+    const fw = (r) => 0.55 + ((r.id * 17) % 9) / 10;
+    const den = pick.reduce((a, r) => a + r.w * r.net * fw(r), 0);
+    const kk = den ? Math.max(0, FEB.sales - st.sales) / den : 0;
+    const dSales = Math.max(0, FEB.sales - st.sales); const ticket = FEB.orders - st.orders > 0 && dSales ? dSales / (FEB.orders - st.orders) : 1; const rate = dSales ? Math.max(0, FEB.comm - st.comm) / dSales : 0; // linhas somam o total de fevereiro
+    const zero = { orders: 0, sales: 0, comm: 0 }; const fev = new Map();
+    rows.forEach((r) => { if (r.c.me) fev.set(r.id, { orders: st.orders, sales: st.sales, comm: st.comm }); });
+    pick.forEach((r) => { const sales = r.net * fw(r) * kk; fev.set(r.id, { orders: Math.max(1, Math.round(sales / ticket)), sales, comm: sales * rate }); });
+    const list = rows.map((r) => {
+      const a = per === 'fev' ? zero : { orders: r.orders, sales: r.net, comm: r.total }; const b = per === 'mar' ? zero : (fev.get(r.id) || zero);
+      return { r, orders: a.orders + b.orders, sales: a.sales + b.sales, comm: a.comm + b.comm };
+    }).filter((x) => x.sales > 0).sort((a, b) => b.sales - a.sales);
+    const tm = { orders: T.orders, sales: T.net, comm: T.total }; const tf = { orders: FEB.orders, sales: FEB.sales, comm: FEB.comm };
+    const tot = per === 'mar' ? tm : per === 'fev' ? tf : { orders: tm.orders + tf.orders, sales: tm.sales + tf.sales, comm: tm.comm + tf.comm };
+    const sellers = per === 'mar' ? T.sellers : per === 'fev' ? FEB.creators : FEB.creators + T.sellers - Math.round(Math.min(FEB.creators, T.sellers) * 0.7);
+    // campanhas
+    const activeAll = Math.max(1, Math.round(VC.creators.reduce((a, c) => a + (c.status === 'ativo' ? wOf(c) : 0), 0)));
+    const sl = { mar: { tot: tm, ratio: T.sellers / activeAll, ids: perCamps().mar }, fev: { tot: tf, ratio: FEB.creators / activeAll, ids: perCamps().fev } };
+    const camps = []; let nocamp = { orders: 0, sales: 0, comm: 0 };
+    ['fev', 'mar'].forEach((p) => {
+      if (per !== 'all' && per !== p) return;
+      const x = sl[p]; const cs = x.ids.map(campOf).filter(Boolean); let rest = { orders: x.tot.orders, sales: x.tot.sales, comm: x.tot.comm };
+      const base = p === 'mar' ? cs.reduce((a, c) => a + c.sales, 0) || 1 : 1;
+      cs.forEach((c) => {
+        const sh = p === 'mar' ? (1 - NOCAMP) * c.sales / base : Math.min(0.95, c.sales / x.tot.sales);
+        const row = { id: c.id, name: c.title, join: JOIN_LBL[c.join] || (c.open === false ? 'Por convite' : 'Automática'), cupons: Number(c.participants) || 0, orders: x.tot.orders * sh, sales: x.tot.sales * sh, comm: x.tot.comm * sh };
+        row.inscritos = Math.round(row.cupons / (c.join === 'aprovacao' ? 0.85 : 1)); row.ativos = Math.min(row.cupons, Math.round(row.cupons * x.ratio));
+        camps.push(row); rest = { orders: rest.orders - row.orders, sales: rest.sales - row.sales, comm: rest.comm - row.comm };
+      });
+      nocamp = { orders: nocamp.orders + rest.orders, sales: nocamp.sales + rest.sales, comm: nocamp.comm + rest.comm };
+    });
+    camps.push({ id: '_perm', name: 'Cupom permanente (sem campanha)', join: '—', inscritos: null, cupons: activeAll, ativos: sellers, orders: nocamp.orders, sales: nocamp.sales, comm: nocamp.comm });
+    return { list, tot, sellers, camps };
+  };
 
   App.finance = () => { ensure(); return finance(); }; // exposto para outras telas do painel, se quiserem reutilizar os números
 
@@ -229,7 +309,7 @@
       cl.paid = true; cl.method = method;
       cl.result = { sales: T.net, orders: T.orders, creators: T.payCount, comm: T.payable };
       const st = s.statements.find((x) => /^Mar/.test(x.m));
-      if (st && me) { st.orders = me.orders; st.sales = Math.round(me.net * 100) / 100; st.comm = Math.round(me.base * 100) / 100; st.bonus = Math.round(me.bonus * 100) / 100; st.status = me.pay ? 'paga' : 'acumulada'; st.paid = me.pay ? '10/04 via Pix' : 'acumulada para abril'; }
+      if (st && me) { st.orders = me.orders; st.sales = Math.round(me.net * 100) / 100; st.comm = Math.round(me.base * 100) / 100; st.bonus = Math.round(me.bonus * 100) / 100; st.status = me.waitInv ? 'aguardando NF' : me.pay ? 'paga' : 'acumulada'; st.paid = me.waitInv ? 'aguardando nota fiscal aprovada' : me.pay ? '10/04 via Pix' : 'acumulada para abril'; }
       s.closeHistory = s.closeHistory.filter((h) => !/^Mar/.test(h.m)); s.closeHistory.push({ m: 'Março/2027', orders: T.orders, sales: Math.round(T.net), creators: T.payCount, comm: Math.round(T.payable * 100) / 100, paid: '10/04 via ' + (method === 'pix' ? 'Pix' : 'arquivo do financeiro'), status: 'paga' });
       if (me && me.pay) App.notify({ icon: 'checkCircle', tone: 'leaf', title: 'Comissão de março paga', text: brl(me.total) + ' via Pix em 10/04', go: '/app/vendas' });
       s.ecomLog.unshift({ at: stamp(), who: 'Financeiro', what: (method === 'pix' ? 'Lote Pix enviado ao banco' : 'Pagamento confirmado pelo financeiro') + ': ' + fmt(T.payCount) + ' criadores, ' + brl(T.payable) });
@@ -252,19 +332,38 @@
     on('meds-why', () => modal(modalH('Por que medicamentos ficam fora', 'Regra de compliance do programa') + `<div class="modal-b stack"><p>Medicamentos são produtos com publicidade regulada pela ANVISA (RDC 96/2008) e pelo CONAR. Comissão por venda estimula a divulgação, que não é permitida para influenciadores.</p><div class="notice sun">${icon('alert', 18)}<div>Validar com o jurídico da Nissei antes do lançamento. O cupom não vale para itens dessa categoria e a taxa fica travada em 0%.</div></div></div><div class="modal-f"><button class="btn btn-primary" data-act="close-modal">Entendi</button></div>`));
     on('hist-export', () => toast('O relatório detalhado de ' + 'fevereiro' + ' seria baixado em planilha para a contabilidade', 'download'));
 
+    // ---- documentos fiscais (MEI e empresa)
+    const invRows = M.rows.filter(isMeiRow); const rpaRows = M.rows.filter((r) => !isMeiRow(r));
+    const rowById = (id) => M.rows.find((r) => String(r.id) === String(id));
+    on('inv-approve', (el) => { const r = rowById(el.dataset.id); if (!r) return; invDecide(r, 'aprovada', ''); if (r.c.me) App.notify({ icon: 'checkCircle', tone: 'leaf', title: 'Nota fiscal aprovada', text: 'Sua comissão de março será paga no lote de 10/04', go: '/app/vendas' }); save(); render(); toast('Nota fiscal de ' + r.c.name + ' aprovada. O pagamento fica liberado', 'checkCircle'); });
+    on('inv-reopen', (el) => { const r = rowById(el.dataset.id); if (!r) return; invDecide(r, 'enviada', ''); save(); render(); toast('Nota reaberta para nova análise', 'refresh'); });
+    on('inv-refuse', (el) => { const r = rowById(el.dataset.id); if (!r) return;
+      modal(modalH('Recusar nota fiscal', esc(r.c.name) + ' · ' + esc(r.c.handle)) + `<div class="modal-b stack"><div class="field"><label>Motivo da recusa</label><textarea class="textarea" id="inv-reason" maxlength="240" placeholder="Ex.: o CNPJ da nota não é o mesmo do cadastro"></textarea><span class="hint">O criador recebe o motivo no WhatsApp e pode enviar uma nova nota.</span></div></div><div class="modal-f"><button class="btn btn-ghost" data-act="close-modal">Cancelar</button><button class="btn btn-danger" data-act="inv-refuse-ok" data-id="${esc(r.id)}">Recusar nota</button></div>`); });
+    on('inv-refuse-ok', (el) => { const r = rowById(el.dataset.id); const t2 = document.getElementById('inv-reason'); if (!r || !t2) return;
+      if (!t2.value.trim()) { t2.classList.add('err'); return; }
+      invDecide(r, 'recusada', t2.value.trim()); addWa(r.c.name, 'revisao_solicitada', r.c.first + ', não conseguimos aprovar sua nota fiscal: ' + t2.value.trim() + '. Pode enviar uma nova?');
+      if (r.c.me) App.notify({ icon: 'alert', tone: 'coral', title: 'Nota fiscal recusada', text: t2.value.trim(), go: '/app/vendas' });
+      save(); closeModal(); render(); toast('Nota recusada. O motivo foi enviado ao criador no WhatsApp', 'send'); });
+    on('inv-nudge', () => {
+      const pend = invRows.filter((r) => invOf(r).st === 'pendente'); const n = Math.round(pend.reduce((a, r) => a + wtOf(r), 0));
+      if (!pend.length) { toast('Nenhuma nota pendente para cobrar', 'info'); return; }
+      pend.slice(0, 4).forEach((r) => addWa(r.c.name, 'lembrete_prazo', 'Oi, ' + r.c.first + '! Falta enviar a nota fiscal de março para liberarmos seu pagamento. É só responder aqui com o arquivo.'));
+      save(); render(); toast('Cobrança enviada no WhatsApp para ' + fmt(n) + ' criadores com nota pendente', 'whatsapp'); });
+    on('inv-more', () => { cl.invAll = !cl.invAll; save(); render(); });
+
     // ---- painel do passo atual
     const stepInfo = [
       ['Importar vendas', 'cart', 'Em 01/04, buscamos na API do e-commerce todos os pedidos de março feitos com cupom de criador (de 01/03 a 31/03).', 'cl-import', 'Importar vendas do e-commerce', 'refresh'],
       ['Descontar cancelamentos', 'x', 'Pedidos cancelados e devolvidos saem da base. Em 01/04, todos os pedidos de março (o último é de 31/03) já passaram dos 7 dias de devolução, então os pendentes ficam aprovados.', 'cl-apply', 'Descontar cancelamentos e devoluções', 'check'],
       ['Revisar por criador', 'userCheck', unresolved.length ? 'Há ' + unresolved.length + ' criador(es) com muitos pedidos para o engajamento. Decida entre reter ou liberar cada um na tabela abaixo.' : 'Confira a tabela de comissões por criador. Nenhum alerta pendente.', 'cl-review', 'Concluir revisão', 'check'],
-      ['Aprovar o lote', 'shield', 'Ao aprovar, o lote de pagamentos fica travado para o financeiro: ' + fmt(T.payCount) + ' pagamentos, total de ' + brl(T.payable) + '.', 'cl-approve', 'Aprovar lote de pagamentos', 'checkCircle'],
+      ['Aprovar o lote', 'shield', 'Ao aprovar, o lote de pagamentos fica travado para o financeiro: ' + fmt(T.payCount) + ' pagamentos, total de ' + brl(T.payable) + '.' + ' Comissões de MEI e empresas sem nota fiscal aprovada saem do lote e vão para o próximo.', 'cl-approve', 'Aprovar lote de pagamentos', 'checkCircle'],
       ['Pagar ou exportar', 'wallet', 'Gere o pagamento por Pix pelo banco ou exporte o arquivo CSV para o financeiro da Nissei processar.', null, '', ''],
     ];
     const stepper = `<div class="ad-steps">${stepInfo.map((x, i) => `<div class="ad-step ${stepsDone[i] ? 'done' : i === cur ? 'cur' : ''}"><span class="n">${stepsDone[i] ? icon('check', 14) : i + 1}</span><span class="t">${x[0]}</span></div>`).join('')}</div>`;
     let panel;
     if (cur === -1) {
       const me = M.rows.find((r) => r.c.me);
-      panel = `<div class="notice leaf">${icon('checkCircle', 20)}<div><b>Simulação do fechamento de março concluída.</b> ${fmt(T.payCount)} criadores pagos (${brl(T.payable)}) por ${cl.method === 'pix' ? 'Pix' : 'arquivo do financeiro'}. ${me && me.pay ? 'O extrato da Bruna já mostra ' + brl(me.total) + ' como paga.' : ''}${T.carryCount ? ' ' + fmt(T.carryCount) + ' criadores abaixo de ' + brl0(MIN_PAY) + ' acumulam para abril (' + brl(T.carry) + ').' : ''}</div></div>
+      panel = `<div class="notice leaf">${icon('checkCircle', 20)}<div><b>Simulação do fechamento de março concluída.</b> ${fmt(T.payCount)} criadores pagos (${brl(T.payable)}) por ${cl.method === 'pix' ? 'Pix' : 'arquivo do financeiro'}. ${me && me.pay ? 'O extrato da Bruna já mostra ' + brl(me.total) + ' como paga.' : ''}${me && me.waitInv ? 'A comissão da Bruna ficou aguardando a nota fiscal aprovada e sai no próximo lote.' : ''}${T.waitInvCount ? ' ' + fmt(T.waitInvCount) + ' criadores MEI ou empresa sem nota aprovada ficam para o próximo lote (' + brl(T.waitInv) + ').' : ''}${T.carryCount ? ' ' + fmt(T.carryCount) + ' criadores abaixo de ' + brl0(MIN_PAY) + ' acumulam para abril (' + brl(T.carry) + ').' : ''}</div></div>
         <div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" data-go="/app/vendas">${icon('eye', 14)} Ver extrato da criadora</button><button class="btn btn-ghost btn-sm" data-act="cl-reset">${icon('refresh', 14)} Reiniciar fechamento (demonstração)</button></div>`;
     } else if (cur < 4) {
       const x = stepInfo[cur]; const blocked = cur === 2 && unresolved.length;
@@ -274,9 +373,27 @@
         <div class="row" style="flex-wrap:wrap"><button class="btn btn-ghost" data-act="cl-unapprove">Voltar</button><button class="btn btn-ghost" data-act="cl-csv">${icon('download', 16)} Exportar CSV</button>${cl.exported ? '<button class="btn btn-soft" data-act="cl-pay" data-m="csv">' + icon('check', 16) + ' Confirmar pagamento do financeiro</button>' : ''}<button class="btn btn-primary" data-act="cl-pay" data-m="pix">${icon('wallet', 16)} Gerar lote Pix</button></div></div>`;
     }
 
+    // ---- painel de documentos fiscais
+    const cnt = { pendente: 0, enviada: 0, aprovada: 0, recusada: 0 }; let waitPay = 0;
+    invRows.forEach((r) => { const st = invOf(r).st; cnt[st] += wtOf(r); if (r.waitInv) waitPay += r.total * wtOf(r); });
+    const meiN = Math.round(invRows.reduce((a, r) => a + wtOf(r), 0)); const rpaN = Math.round(rpaRows.reduce((a, r) => a + wtOf(r), 0));
+    const termsN = Math.round(VC.creators.reduce((a, c) => a + (c.status === 'ativo' || c.status === 'inativo' ? wOf(c) : 0), 0));
+    const invShown = cl.invAll ? invRows : invRows.slice(0, 8);
+    const invTable = !cl.imported ? '' : `<div class="table-wrap"><table class="t"><thead><tr><th>Criador</th><th>Recebe como</th><th>Nota de março</th><th>Ações</th></tr></thead><tbody>
+      ${invShown.map((r) => { const v = invOf(r); const tg = INV_TAG[v.st]; return `<tr class="${r.c.me ? 'sel' : ''}"><td><div class="row">${avatar(r.c.name, 'sm')}<div><b style="font-size:13px">${esc(r.c.name)}${r.c.me ? ' <span class="tag teal">Persona</span>' : ''}</b><div class="small muted">${esc(r.c.handle)} · ${brl(r.total)}</div></div></div></td><td class="small">${esc(r.c.me ? S().me.payType : 'MEI (nota fiscal)')}</td><td><span class="tag ${tg[0]}">${tg[1]}</span>${v.file || v.number || v.value ? '<div class="small">' + icon('file', 12) + ' ' + esc(v.file || 'arquivo') + (v.number ? ' · NF ' + esc(v.number) : '') + (v.value ? ' · valor ' + esc(v.value) : '') + '</div>' : ''}${r.waitInv ? '<div class="small muted">Aguardando NF: fora do lote</div>' : ''}${v.note ?'<div class="small muted">' + esc(v.note) + '</div>' : ''}</td><td>${v.st === 'enviada' ? '<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn btn-soft btn-sm" data-act="inv-approve" data-id="' + esc(r.id) + '">' + icon('check', 13) + ' Aprovar</button><button class="btn btn-ghost btn-sm" data-act="inv-refuse" data-id="' + esc(r.id) + '">Recusar</button></div>' : v.st === 'aprovada' ? '<button class="link small" data-act="inv-reopen" data-id="' + esc(r.id) + '">Reabrir análise</button>' : '<span class="small muted">' + (v.st === 'recusada' ? 'Aguardando nova nota' : 'Aguardando envio') + '</span>'}</td></tr>`; }).join('')}
+      </tbody></table></div>${invRows.length > 8 ? `<div style="padding:12px 16px;text-align:center"><button class="btn btn-ghost btn-sm" data-act="inv-more">${cl.invAll ? 'Mostrar só os 8 primeiros' : 'Ver todos os ' + fmt(invRows.length) + ' da amostra'}</button></div>` : ''}`;
+    const invPanel = `<div class="card" style="margin-bottom:18px" data-tour="ad-invoices"><div class="card-h"><h3>${icon('file', 17)} Documentos fiscais do lote</h3><button class="btn btn-soft btn-sm" data-act="inv-nudge">${icon('whatsapp', 14)} Cobrar pendentes no WhatsApp</button></div>
+      <div class="card-b stack">
+        <div class="notice sun">${icon('info', 18)}<div><b>Regra:</b> o pagamento de MEI e empresa só é liberado depois que a nota fiscal for aprovada. Notas pendentes ficam para o próximo lote.${cl.imported ? ' Hoje isso segura <b>' + brl(waitPay) + '</b> em comissões.' : ''}</div></div>
+        ${cl.imported ? `<div class="grid3"><div><div class="small muted">Recebem como MEI ou empresa</div><b>${fmt(meiN)}</b> <span class="small muted">(${pct(meiN, meiN + rpaN)})</span></div><div><div class="small muted">Pendentes e enviadas</div><b>${fmt(cnt.pendente)}</b> pendentes · <b>${fmt(cnt.enviada)}</b> enviadas</div><div><div class="small muted">Aprovadas e recusadas</div><b>${fmt(cnt.aprovada)}</b> aprovadas · <b>${fmt(cnt.recusada)}</b> recusadas</div></div>` : '<p class="small muted">Importe as vendas (passo 1) para ver quem recebe como MEI ou empresa neste fechamento.</p>'}
+        ${invTable}
+        ${cl.imported ? `<div class="row small" style="gap:8px;flex-wrap:wrap"><span class="tag leaf">${icon('check', 12)} RPA gerado automaticamente</span><span>${fmt(rpaN)} criadores recebem por RPA${!isMeiRow(M.rows.find((r) => r.c.me) || { c: { me: false, id: 1 } }) ? ', inclusive a Bruna' : ''}: a Nissei emite o RPA, sem nota fiscal.</span></div>` : ''}
+        <div class="row small" style="gap:8px;flex-wrap:wrap"><span class="tag teal">${icon('shield', 12)} Contratação digital</span><span><b>${fmt(termsN)}</b> criadores com termo de adesão aceito no cadastro (100%), sem contrato manual.</span></div>
+      </div></div>`;
+
     // ---- tabela por criador
     const show = M.rows.filter((r, i) => i < cl.limit || (r.flag && cl.hold[r.id] === undefined));
-    const status = (r) => r.held ? '<span class="tag coral">Retida</span>' : r.carry ? '<span class="tag">Acumula (abaixo de ' + brl0(MIN_PAY) + ')</span>' : cl.paid ? '<span class="tag leaf">Paga</span>' : cl.approved ? '<span class="tag teal">Aprovada</span>' : '<span class="tag sun">A pagar</span>';
+    const status = (r) => r.held ? '<span class="tag coral">Retida</span>' : r.waitInv ? '<span class="tag sun">Aguardando NF</span>' : r.carry ? '<span class="tag">Acumula (abaixo de ' + brl0(MIN_PAY) + ')</span>' : cl.paid ? '<span class="tag leaf">Paga</span>' : cl.approved ? '<span class="tag teal">Aprovada</span>' : '<span class="tag sun">A pagar</span>';
     const table = !cl.imported ? `<div class="empty"><div class="ic">${icon('cart', 30)}</div><b>Nenhuma venda importada ainda</b><p class="small">Execute o passo 1 para trazer os pedidos com cupom do e-commerce.</p></div>` : `<div class="table-wrap"><table class="t"><thead><tr><th>Criador</th><th>Cupom</th><th class="ad-num">Pedidos</th><th class="ad-num">Vendas ${cl.applied ? 'líquidas' : 'brutas'}</th><th class="ad-num">Comissão</th><th class="ad-num">Bônus nível</th><th class="ad-num">Total</th><th>Situação</th></tr></thead><tbody>
       ${show.map((r) => `<tr class="${r.c.me ? 'sel' : ''}"><td><div class="row">${avatar(r.c.name, 'sm')}<div><b style="font-size:13px">${esc(r.c.name)}${r.c.me ? ' <span class="tag teal">Persona</span>' : ''}</b><div class="small muted">${esc(r.c.handle)} · ${esc(r.lv)}</div>${r.flag ? '<div class="small" style="color:var(--coral);font-weight:700">' + icon('alert', 12) + ' Muitos pedidos para o engajamento (' + String(r.c.engagement).replace('.', ',') + '%)</div>' : ''}</div></div></td><td><code>${esc(r.c.coupon || '')}</code></td><td class="ad-num">${fmt(r.orders)}</td><td class="ad-num">${brl(r.net)}</td><td class="ad-num">${brl(r.base)}</td><td class="ad-num">${r.bonus ? brl(r.bonus) : '—'}</td><td class="ad-num"><b>${brl(r.total)}</b></td>
         <td>${r.flag && cl.hold[r.id] === undefined ? '<div class="row" style="gap:6px"><button class="btn btn-danger btn-sm" data-act="cl-hold" data-id="' + r.id + '" data-v="1">Reter</button><button class="btn btn-ghost btn-sm" data-act="cl-hold" data-id="' + r.id + '" data-v="0">Liberar</button></div>' : status(r) + (r.flag && !cl.paid ? ' <button class="link small" data-act="cl-hold" data-id="' + r.id + '" data-v="' + (r.held ? '0' : '1') + '">' + (r.held ? 'Liberar' : 'Reter') + '</button>' : '')}</td></tr>`).join('')}
@@ -296,11 +413,12 @@
     const kp = `<div class="kpis">${kpi('Vendas ' + (cl.applied ? 'líquidas' : 'brutas'), cl.imported ? brl0(cl.applied ? T.net : T.gross) : '—', cl.imported ? fmt(T.orders) + ' pedidos com cupom' : 'Importe as vendas para começar', 'cart')}
       ${kpi('Cancelamentos e devoluções', cl.applied ? brl0(T.gross - T.net) : '—', cl.applied ? pct(T.gross - T.net, T.gross) + ' das vendas brutas' : 'Passo 2 do fechamento', 'x', cl.applied)}
       ${kpi('Comissão a pagar', cl.imported ? brl(T.payable) : '—', cl.imported ? 'Taxa média de ' + dec(T.eff) + '% sobre as vendas' : '', 'wallet')}
-      ${kpi('Criadores a pagar', cl.imported ? fmt(T.payCount) : '—', cl.imported ? (T.carryCount ? fmt(T.carryCount) + ' acumulam para abril (mínimo ' + brl0(MIN_PAY) + ')' : 'Todos acima do mínimo') + (T.heldCount ? ' · ' + T.heldCount + ' retido(s)' : '') : '', 'users')}</div>`;
+      ${kpi('Criadores a pagar', cl.imported ? fmt(T.payCount) : '—', cl.imported ? (T.carryCount ? fmt(T.carryCount) + ' acumulam para abril (mínimo ' + brl0(MIN_PAY) + ')' : 'Todos acima do mínimo') + (T.heldCount ? ' · ' + T.heldCount + ' retido(s)' : '') + (T.waitInvCount ? ' · ' + fmt(T.waitInvCount) + ' aguardando nota fiscal (' + brl0(T.waitInv) + ')' : '') : '', 'users')}</div>`;
 
     return `<div class="page">${pageH('Vendas e comissões', 'Fechamento de março: as vendas vêm do e-commerce, as taxas por categoria são da Nissei e o pagamento sai em um lote por mês.', '<button class="btn btn-ghost" data-act="meds-why">' + icon('shield', 15) + ' Regra de medicamentos</button>')}
       ${kp}
       <div class="card" data-tour="ad-closing" style="margin-bottom:18px"><div class="card-h"><h3>${icon('calendar', 17)} Fechamento de março/2027 (simulação de 01/04)</h3>${cl.paid ? '<span class="tag leaf">Simulação concluída</span>' : '<span class="tag sun">Simulação</span>'}</div><div class="card-b"><div class="notice sun" style="margin-bottom:14px">${icon('info', 18)}<div><b>Simulação:</b> o fechamento real roda em 01/04, depois do prazo de devolução. Hoje (13/03) as vendas de março ainda estão abertas; este passo a passo mostra como o fechamento será feito. O pagamento está previsto para 10/04.</div></div>${stepper}${panel}</div></div>
+      ${invPanel}
       <div class="card" style="margin-bottom:18px"><div class="card-h"><h3>${icon('users', 17)} Comissão por criador</h3><span class="small muted">Linhas: amostra da base, com os maiores valores primeiro. Totais e contagens já consideram toda a base. Pagamento mínimo de ${brl0(MIN_PAY)}: abaixo disso a comissão acumula.</span></div>${table}</div>
       <div class="cols" style="margin-bottom:18px">
         <div class="card" data-tour="ad-rates"><div class="card-h"><h3>${icon('percent', 17)} Regras de comissão por categoria ${App.phase(2)}</h3><button class="btn btn-ghost btn-sm" data-act="rates-reset">${icon('refresh', 14)} Restaurar padrão</button></div>
@@ -523,29 +641,56 @@
   // ============================================================ /admin/relatorios
   route('/admin/relatorios', Object.assign({ title: 'Relatórios' }, A), (p, q) => {
     const s = ensure(); q = q || {}; const tab = q.tab === 'exec' ? 'exec' : 'geral';
+    const per = PER.some((x) => x[0] === q.per) ? q.per : 'mar'; const perLbl = PER.find((x) => x[0] === per)[1];
     const F = finance(); const T = F.T;
+    const PD = tab === 'geral' ? periodData(per, F) : null;
     on('print', () => window.print());
     on('sched', () => modal(modalH('Relatório periódico', 'Envio automático do resumo por e-mail para o marketing e a diretoria.') + `<div class="modal-b stack"><div class="field"><label>Frequência</label><div class="chips"><span class="chip" data-act="rp-chip">Semanal</span><span class="chip on" data-act="rp-chip">Mensal</span></div></div><div class="field"><label>Destinatários</label><input class="input" id="rp-to" value="marketing@nissei.com"></div></div><div class="modal-f"><button class="btn btn-ghost" data-act="close-modal">Cancelar</button><button class="btn btn-primary" data-act="sched-ok">Agendar envio</button></div>`));
     on('rp-chip', (el) => { el.parentElement.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === el)); });
     on('sched-ok', () => { closeModal(); toast('Relatório mensal agendado para todo dia 1º', 'calendar'); });
     on('exec-set', (el) => { const key = el.dataset.k; const v = Math.max(0, parseFloat(String(el.value).replace(',', '.')) || 0); s.exec[key] = key === 'margin' ? Math.min(100, v) : v; save(); render(); toast('Premissa atualizada. Todos os números foram recalculados', 'refresh'); });
 
+    on('rp-csv', (el) => {
+      if (!PD) return; const kind = el.dataset.t; const stampN = per === 'fev' ? '2027-02' : per === 'mar' ? '2027-03-parcial' : 'desde-o-lancamento';
+      let head; let lines;
+      if (kind === 'camp') {
+        head = ['Campanha', 'Entrada', 'Inscritos', 'Participantes ativos', 'Cupons emitidos', 'Pedidos', 'Vendas líquidas (R$)', 'Comissão (R$)'];
+        lines = PD.camps.map((c) => [c.name, c.join, c.inscritos == null ? '' : c.inscritos, c.ativos, c.cupons, Math.round(c.orders), csvNum(c.sales), csvNum(c.comm)].map(csvCell).join(';'));
+        lines.push(['TOTAL (' + perLbl + ')', '', '', '', '', Math.round(PD.tot.orders), csvNum(PD.tot.sales), csvNum(PD.tot.comm)].map(csvCell).join(';'));
+      } else {
+        head = ['Posição', 'Criador', 'Instagram ou TikTok', 'Praça', 'Cupons (amostra)', 'Pedidos', 'Vendas líquidas (R$)', 'Comissão (R$)'];
+        lines = PD.list.slice(0, 50).map((x, i) => [i + 1, x.r.c.name, x.r.c.handle, x.r.c.city + '/' + x.r.c.uf, couponsOf(x.r.c, per).join(' '), Math.round(x.orders), csvNum(x.sales), csvNum(x.comm)].map(csvCell).join(';'));
+      }
+      download('nissei-creators-' + (kind === 'camp' ? 'por-campanha-' : 'por-criador-') + stampN + '.csv', head.map(csvCell).join(';') + '\r\n' + lines.join('\r\n') + '\r\n');
+      toast('Arquivo CSV baixado: ' + (kind === 'camp' ? 'resultado por campanha' : 'top 50 criadores') + ' · ' + perLbl, 'download');
+    });
+
     const tabs = `<div class="tabs no-print"><button class="${tab === 'geral' ? 'on' : ''}" data-go="/admin/relatorios">Visão geral</button><button class="${tab === 'exec' ? 'on' : ''}" data-go="/admin/relatorios?tab=exec">Resumo para a convenção</button></div>`;
     const right = '<button class="btn btn-ghost" data-act="sched">' + icon('mail', 15) + ' Agendar envio</button><button class="btn btn-primary" data-act="print">' + icon('download', 15) + ' Exportar PDF</button>';
     let body = '';
     if (tab === 'geral') {
       const wk = [420, 910, 1380, 1190, 780]; wk.push(Math.max(0, VC.total - wk.reduce((a, v) => a + v, 0)));
-      const byUf = {}; F.m.rows.forEach((r) => { byUf[r.c.uf] = (byUf[r.c.uf] || 0) + r.net * r.w; });
-      const cats = Object.keys(F.m.byCat).map((id) => [App.catName(id), F.m.byCat[id]]).sort((a, b) => b[1] - a[1]);
-      const topR = F.m.rows.slice().sort((a, b) => b.net - a.net).slice(0, 5);
-      body = `<div class="kpis">${kpi('Cadastros', fmt(VC.total), 'desde o lançamento na convenção', 'users')}${kpi('Criadores vendendo', fmt(T.sellers), pct(T.sellers, VC.total) + ' da base', 'userCheck')}${kpi('Vendas líquidas em março', brl0(T.net), fmt(T.orders) + ' pedidos com cupom', 'cart')}${kpi('Comissão do mês', brl0(T.total), 'taxa média de ' + dec(T.eff) + '%', 'wallet')}</div>
+      const pf = T.net ? PD.tot.sales / T.net : 0;
+      const byUf = {}; F.m.rows.forEach((r) => { byUf[r.c.uf] = (byUf[r.c.uf] || 0) + r.net * r.w * pf; });
+      const cats = Object.keys(F.m.byCat).map((id) => [App.catName(id), F.m.byCat[id] * pf]).sort((a, b) => b[1] - a[1]);
+      const topR = PD.list.slice(0, 5);
+      const perChips = `<div class="chips no-print" style="margin-bottom:16px">${PER.map((x) => `<button class="chip ${x[0] === per ? 'on' : ''}" data-go="/admin/relatorios${x[0] === 'mar' ? '' : '?per=' + x[0]}">${esc(x[1])}</button>`).join('')}</div>`;
+      const cRows = PD.camps; const cT = PD.tot;
+      const campTable = `<div class="card" style="margin-bottom:18px"><div class="card-h"><h3>${icon('megaphone', 17)} Resultado por campanha</h3><button class="btn btn-ghost btn-sm" data-act="rp-csv" data-t="camp">${icon('download', 14)} Exportar CSV</button></div><div class="table-wrap"><table class="t"><thead><tr><th>Campanha</th><th>Entrada</th><th class="ad-num">Inscritos</th><th class="ad-num">Participantes ativos</th><th class="ad-num">Cupons</th><th class="ad-num">Pedidos</th><th class="ad-num">Vendas</th><th class="ad-num">Comissão</th></tr></thead><tbody>
+        ${cRows.map((c) => `<tr><td><b>${esc(c.name)}</b></td><td class="small">${esc(c.join)}</td><td class="ad-num">${c.inscritos == null ? '—' : fmt(c.inscritos)}</td><td class="ad-num">${fmt(c.ativos)}</td><td class="ad-num">${fmt(c.cupons)}</td><td class="ad-num">${fmt(c.orders)}</td><td class="ad-num">${brl0(c.sales)}</td><td class="ad-num">${brl0(c.comm)}</td></tr>`).join('')}
+        </tbody><tfoot><tr><td colspan="5"><b>Total do período</b></td><td class="ad-num"><b>${fmt(cT.orders)}</b></td><td class="ad-num"><b>${brl0(cT.sales)}</b></td><td class="ad-num"><b>${brl0(cT.comm)}</b></td></tr></tfoot></table></div><div class="card-b small muted">Inscritos incluem pedidos de entrada ainda em análise. Cupons são os emitidos pela campanha. As vendas do cupom permanente ficam na última linha. A coluna de cupons por criador abaixo é uma amostra ilustrativa; a lista oficial de participantes está no detalhe de cada campanha.</div></div>`;
+      const criTable = `<div class="card" style="margin-bottom:18px"><div class="card-h"><h3>${icon('users', 17)} Por criador: top 50 em vendas</h3><button class="btn btn-ghost btn-sm" data-act="rp-csv" data-t="cri">${icon('download', 14)} Exportar CSV</button></div>${PD.list.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>#</th><th>Criador</th><th>Cupons (amostra)</th><th class="ad-num">Pedidos</th><th class="ad-num">Vendas</th><th class="ad-num">Comissão</th></tr></thead><tbody>
+        ${PD.list.slice(0, 50).map((x, i) => `<tr class="${x.r.c.me ? 'sel' : ''}"><td>${i + 1}</td><td><div class="row">${avatar(x.r.c.name, 'sm')}<div><b style="font-size:13px">${esc(x.r.c.name)}</b><div class="small muted">${esc(x.r.c.handle)} · ${esc(x.r.c.city)}</div></div></div></td><td class="small">${couponsOf(x.r.c, per).map((cp) => '<code>' + esc(cp) + '</code>').join(' ')}</td><td class="ad-num">${fmt(x.orders)}</td><td class="ad-num">${brl0(x.sales)}</td><td class="ad-num">${brl0(x.comm)}</td></tr>`).join('')}
+        </tbody></table></div>` : '<div class="card-b small muted">Sem vendas no período.</div>'}<div class="card-b small muted">Linhas da amostra da base, ordenadas por vendas líquidas. Os totais acima consideram toda a base.</div></div>`;
+      body = `${perChips}<div class="kpis">${kpi('Cadastros', fmt(VC.total), 'desde o lançamento na convenção', 'users')}${kpi('Criadores vendendo', fmt(PD.sellers), pct(PD.sellers, VC.total) + ' da base', 'userCheck')}${kpi('Vendas líquidas', brl0(PD.tot.sales), fmt(PD.tot.orders) + ' pedidos com cupom · ' + esc(perLbl), 'cart')}${kpi('Comissão do período', brl0(PD.tot.comm), 'taxa média de ' + dec(PD.tot.sales ? PD.tot.comm / PD.tot.sales * 100 : 0) + '%', 'wallet')}</div>
       <div class="cols-2" style="margin-bottom:18px">
         <div class="card"><div class="card-h"><h3>Cadastros por semana</h3></div><div class="card-b">${bars(wk.map((v, i) => ['S' + (i + 1), v]), { values: true, label: 'Cadastros por semana' })}</div></div>
         <div class="card"><div class="card-h"><h3>Vendas líquidas por mês</h3></div><div class="card-b">${bars([['Fev', FEB.sales], ['Mar', Math.round(T.net), 'var(--leaf)']], { values: true, label: 'Vendas por mês' })}<p class="small muted">Fevereiro já foi pago. Março considera os cancelamentos descontados.</p></div></div>
-        <div class="card"><div class="card-h"><h3>Vendas por categoria</h3></div><div class="card-b bars">${cats.map(([n, v]) => `<div class="bar-row" style="grid-template-columns:150px 1fr 70px"><span>${esc(n)}</span><div class="progress teal"><i style="width:${v / cats[0][1] * 100}%"></i></div><b>${brl0(v)}</b></div>`).join('')}</div></div>
-        <div class="card"><div class="card-h"><h3>Vendas por praça</h3></div><div class="card-b bars">${Object.keys(byUf).sort((a, b) => byUf[b] - byUf[a]).map((u) => `<div class="bar-row" style="grid-template-columns:130px 1fr 70px"><span>${esc((VC.UF[u] || { n: u }).n)}</span><div class="progress leaf"><i style="width:${byUf[u] / Math.max.apply(null, Object.values(byUf)) * 100}%"></i></div><b>${brl0(byUf[u])}</b></div>`).join('')}</div></div>
-        <div class="card"><div class="card-h"><h3>Criadores que mais venderam</h3></div><div class="card-b">${topR.map((r, i) => `<div class="rank-row"><span class="pos">${i + 1}</span><div class="row" style="gap:10px">${avatar(r.c.name, 'sm')}<b style="font-size:13px">${esc(r.c.name)}</b></div><span class="small strong money">${brl0(r.net)}</span></div>`).join('')}</div></div>
-      </div>`;
+        <div class="card"><div class="card-h"><h3>Vendas por categoria</h3></div><div class="card-b bars">${cats.map(([n, v]) => `<div class="bar-row" style="grid-template-columns:150px 1fr 70px"><span>${esc(n)}</span><div class="progress teal"><i style="width:${cats[0][1] ? v / cats[0][1] * 100 : 0}%"></i></div><b>${brl0(v)}</b></div>`).join('')}</div></div>
+        <div class="card"><div class="card-h"><h3>Vendas por praça</h3></div><div class="card-b bars">${Object.keys(byUf).sort((a, b) => byUf[b] - byUf[a]).map((u) => `<div class="bar-row" style="grid-template-columns:130px 1fr 70px"><span>${esc((VC.UF[u] || { n: u }).n)}</span><div class="progress leaf"><i style="width:${byUf[u] / Math.max.apply(null, Object.values(byUf).concat([1])) * 100}%"></i></div><b>${brl0(byUf[u])}</b></div>`).join('')}</div></div>
+        <div class="card"><div class="card-h"><h3>Criadores que mais venderam</h3></div><div class="card-b">${topR.map((x, i) => `<div class="rank-row"><span class="pos">${i + 1}</span><div class="row" style="gap:10px">${avatar(x.r.c.name, 'sm')}<b style="font-size:13px">${esc(x.r.c.name)}</b></div><span class="small strong money">${brl0(x.sales)}</span></div>`).join('')}</div></div>
+      </div>
+      ${campTable}${criTable}`;
     } else {
       const sc = SCEN.map((x) => Object.assign({ sc: x }, project(F, x)));
       const fx = F.fixed;
@@ -571,12 +716,19 @@
         <div class="notice sun" style="margin-top:14px">${icon('alert', 18)}<div><b>Compliance.</b> Medicamentos ficam fora da comissão e todo conteúdo exige #publi. Falta validar a política com o jurídico da Nissei.</div></div>
         <p class="small muted" style="margin-top:14px">${icon('info', 13)} Números ilustrativos do mockup, calculados a partir das vendas simuladas de março. Use "Exportar PDF" para levar à convenção.</p></div>`;
     }
-    return `<div class="page">${pageH('Relatórios', tab === 'exec' ? 'Resumo para apresentar na convenção: custo, receita, retorno e projeção.' : 'Números consolidados do programa em março/2027.', right)}${tabs}${body}</div>`;
+    return `<div class="page">${pageH('Relatórios', tab === 'exec' ? 'Resumo para apresentar na convenção: custo, receita, retorno e projeção.' : 'Números consolidados do programa. Use o período para comparar fevereiro, março e o acumulado.', right)}${tabs}${body}</div>`;
   });
 
   // ============================================================ /admin/integracoes
   const PERM_COLS = ['Ver painel', 'Aprovar cadastros', 'Aprovar comissões', 'Pagar', 'Editar taxas', 'Integrações'];
   const PERM_ROWS = [['Marketing Nissei', [1, 1, 1, 0, 1, 0]], ['Financeiro Nissei', [1, 0, 1, 1, 0, 0]], ['TrendsOn', [1, 1, 0, 0, 0, 1]]];
+  const API_ITEMS = [
+    ['campos', 'Campos do pedido', 'Código do cupom, número do pedido, data, valor líquido, categoria ou SKU e status do pedido.'],
+    ['freq', 'Frequência da leitura', 'Diária ou a cada hora. Quanto mais frequente, mais atual fica o extrato do criador.'],
+    ['auth', 'Autenticação', 'Token de acesso da API, com validade e forma de renovação.'],
+    ['resp', 'Responsável técnico na Nissei', 'Pessoa do time de tecnologia para tirar dúvidas e liberar o acesso.'],
+    ['janela', 'Janela de atribuição e de devolução', 'Por quantos dias a venda vale para o cupom e até quando uma devolução desconta a comissão (a simulação usa 7 dias).'],
+  ];
   route('/admin/integracoes', Object.assign({ title: 'Integrações e regras' }, A), () => {
     const s = ensure();
     const log = logRows().concat([{ at: 'Ontem 06:00', who: 'Sincronização automática', what: 'Pedidos com cupom atualizados' }]).slice(0, 6);
@@ -587,6 +739,8 @@
     on('tg', (el) => { const key = el.dataset.k; s.integr[key] = !s.integr[key]; save(); render(); toast((key === 'instagram' ? 'Login com Instagram' : 'Login com TikTok') + (s.integr[key] ? ' ativado' : ' desativado'), s.integr[key] ? 'checkCircle' : 'x'); });
     on('rule-publi', () => { s.rules.publi = !s.rules.publi; save(); render(); toast(s.rules.publi ? '#publi obrigatório em todos os conteúdos' : '#publi deixou de ser exigido (não recomendado)', s.rules.publi ? 'shield' : 'alert'); });
     on('tpl-test', (el) => { const t = WA_TPL.find((x) => x[0] === el.dataset.id); if (!t) return; addWa('Teste interno', t[0], t[2].replace(/\{\{(\w+)\}\}/g, (m, k2) => ({ nome: 'Daniel', campanha: 'Lançamento marca própria', cupom: 'DANIEL10', data: '18/03', motivo: 'incluir #publi', mes: 'março', valor: 'R$ 100,00' }[k2] || m))); save(); render(); toast('Mensagem de teste enviada ao WhatsApp do time', 'whatsapp'); });
+    on('api-chk', (el) => { s.apiCheck[el.dataset.k] = !s.apiCheck[el.dataset.k]; save(); render(); });
+    on('api-send', () => toast('Lista enviada ao time de tecnologia da Nissei por e-mail, com cópia para a TrendsOn', 'send'));
     on('jur', () => toast('Solicitação enviada ao jurídico da Nissei para revisar a política de categorias', 'send'));
     on('fin-layout', () => { download('layout-pagamentos-nissei-creators.csv', ['Criador', 'Instagram', 'Cupom', 'Chave Pix', 'Tipo de recebimento', 'Nível', 'Pedidos', 'Vendas líquidas (R$)', 'Comissão base (R$)', 'Bônus do nível (R$)', 'Total a pagar (R$)'].map(csvCell).join(';') + '\r\n'); toast('Layout do arquivo baixado. O fechamento mensal gera o arquivo completo', 'download'); });
     on('inv', () => modal(modalH('Convidar usuário', 'A pessoa recebe um link de acesso por e-mail.') + `<div class="modal-b stack"><div class="field"><label>Nome</label><input class="input" id="iv-name" maxlength="60"></div><div class="field"><label>E-mail</label><input class="input" id="iv-mail" type="email" maxlength="80"></div><div class="field"><label>Perfil</label><select class="select" id="iv-role">${PERM_ROWS.map((r) => '<option>' + esc(r[0]) + '</option>').join('')}</select></div></div><div class="modal-f"><button class="btn btn-ghost" data-act="close-modal">Cancelar</button><button class="btn btn-primary" data-act="inv-ok">Enviar convite</button></div>`));
@@ -599,9 +753,12 @@
         <div class="stack">
           <div class="card"><div class="card-h"><h3>${icon('cart', 17)} E-commerce da Nissei: API de cupons</h3><div class="row"><span class="tag leaf">${icon('checkCircle', 12)} Conectado</span><button class="btn btn-soft btn-sm" data-act="sync">${icon('refresh', 14)} Sincronizar agora</button></div></div><div class="card-b stack">
             <p class="small muted">O e-commerce já mede o uso de cada cupom. A plataforma lê esses pedidos pela API, com o time de tecnologia da Nissei, e calcula a comissão. Última sincronização: <b>${esc(last.at)}</b>.</p>
-            <div class="grid3"><div><div class="small muted">Cupons ativos</div><b>${fmt(activeCoupons)}</b></div><div><div class="small muted">Pedidos com cupom em março</div><b>${fmt(M.T.orders)}</b></div><div><div class="small muted">Atualização</div><b>A cada 1 hora</b></div></div>
+            <div class="grid3"><div><div class="small muted">Cupons ativos</div><b>${fmt(activeCoupons)}</b></div><div><div class="small muted">Pedidos com cupom em março</div><b>${fmt(M.T.orders)}</b></div><div><div class="small muted">Atualização</div><b>Diária ou a cada hora</b> <span class="tag sun">A confirmar</span></div></div>
             <div class="table-wrap"><table class="t"><thead><tr><th>Cupom</th><th></th><th>Criador</th><th class="ad-num">Pedidos</th></tr></thead><tbody>${M.rows.slice(0, 6).map((r) => `<tr><td><code>${esc(r.c.coupon || '')}</code></td><td>${icon('arrow', 14, 'muted')}</td><td>${esc(r.c.name)}</td><td class="ad-num">${fmt(r.orders)}</td></tr>`).join('')}</tbody></table></div>
             <div><b class="small">Últimos eventos</b><div class="sync-log" style="margin-top:8px">${log.map((l) => `<div><span class="ok">✓</span> ${esc(l.at)} · ${esc(l.who)}${l.what ? ' · ' + esc(l.what) : ''}</div>`).join('')}</div></div></div></div>
+          <div class="card"><div class="card-h"><h3>${icon('list', 17)} Itens para alinhar com o time de tecnologia</h3><span class="tag sun">${API_ITEMS.filter((x) => !s.apiCheck[x[0]]).length} a confirmar</span></div><div class="card-b stack-sm">
+            ${API_ITEMS.map((x) => `<div class="row-between" style="gap:12px;align-items:flex-start"><div><b class="small">${x[1]}</b> ${s.apiCheck[x[0]] ? '<span class="tag leaf">Alinhado</span>' : '<span class="tag sun">A confirmar</span>'}<div class="small muted">${x[2]}</div></div><label class="switch ${s.apiCheck[x[0]] ? 'on' : ''}" data-act="api-chk" data-k="${x[0]}" style="color:var(--ink-2)"><i></i><span class="lbl-hide">${s.apiCheck[x[0]] ? 'Sim' : 'Não'}</span></label></div>`).join('')}
+            <div class="row" style="flex-wrap:wrap"><button class="btn btn-ghost btn-sm" data-act="api-send">${icon('send', 14)} Enviar lista ao time de tecnologia</button></div></div></div>
           <div class="card"><div class="card-h"><h3>${icon('whatsapp', 17)} WhatsApp Business API (Meta)</h3><span class="tag leaf">${fmt(s.waLog.length)} mensagens no log</span></div><div class="table-wrap"><table class="t"><thead><tr><th>Modelo de mensagem</th><th>Prévia</th><th></th></tr></thead><tbody>${WA_TPL.map((t) => `<tr><td><b>${esc(t[1])}</b><div class="small"><code>${esc(t[0])}</code> <span class="tag leaf">Aprovado</span></div></td><td class="small muted">${esc(t[2])}</td><td><button class="btn btn-ghost btn-sm" data-act="tpl-test" data-id="${esc(t[0])}">Enviar teste</button></td></tr>`).join('')}</tbody></table></div></div>
           <div class="card"><div class="card-h"><h3>${icon('instagram', 17)} Login e métricas das redes ${App.phase(2)}</h3></div><div class="card-b stack-sm">
             ${[['instagram', 'Instagram', 'instagram', 'Login do criador e captação de métricas (aprovação do app na Meta pendente)'], ['tiktok', 'TikTok', 'tiktok', 'Login do criador com a conta do TikTok']].map(([key, n, ic, d]) => `<div class="row-between" style="gap:12px"><div class="row" style="gap:10px">${icon(ic, 20)}<div><b>${n}</b><div class="small muted">${d}</div></div></div><label class="switch ${s.integr[key] ? 'on' : ''}" data-act="tg" data-k="${key}" style="color:var(--ink-2)"><i></i><span>${s.integr[key] ? 'Ativo' : 'Inativo'}</span></label></div>`).join('')}</div></div>

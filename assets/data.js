@@ -66,18 +66,18 @@
 
   // Campanhas
   const CAMPAIGNS = [
-    { id: 'k1', title: 'Verão Dermo Nissei', type: 'comissao', status: 'ativa', period: '01/03 a 31/03', ends: '31/03', cats: ['dermo', 'beleza'], discount: 10, hashtag: '#NisseiCreators', open: true, participants: 1240, sales: 186400, orders: 1520, posts: 2310, tone: 'blue',
+    { id: 'k1', title: 'Verão Dermo Nissei', type: 'comissao', status: 'ativa', join: 'auto', prefix: 'VERAO', period: '01/03 a 31/03', ends: '31/03', cats: ['dermo', 'beleza'], discount: 10, hashtag: '#NisseiCreators', open: true, participants: 1240, sales: 186400, orders: 1520, posts: 2310, tone: 'blue',
       brief: 'Mostre sua rotina de cuidados no verão com dermocosméticos comprados na Nissei. Fale da sua experiência real, mostre o produto e o cupom na tela. Sinalize a parceria com #publi.',
       products: ['Protetor solar facial FPS 50', 'Água micelar 200 ml', 'Hidratante corporal pós-sol', 'Sérum vitamina C'] },
-    { id: 'k2', title: 'Mês da Mulher · Beleza', type: 'ambos', status: 'ativa', period: '08/03 a 31/03', ends: '31/03', cats: ['beleza', 'mp'], discount: 12, hashtag: '#NisseiMulheres', open: true, participants: 380, sales: 61200, orders: 540, posts: 610, tone: 'sun', kit: 'Kit maquiagem + skincare marca própria (até 40 criadoras selecionadas)',
+    { id: 'k2', title: 'Mês da Mulher · Beleza', type: 'ambos', status: 'ativa', join: 'aprovacao', prefix: 'MULHER', period: '08/03 a 31/03', ends: '31/03', cats: ['beleza', 'mp'], discount: 12, hashtag: '#NisseiMulheres', open: true, participants: 380, sales: 61200, orders: 540, posts: 610, tone: 'sun', kit: 'Kit maquiagem + skincare marca própria (até 40 criadoras selecionadas)',
       brief: 'Conteúdo celebrando o mês da mulher. As 40 criadoras com melhor desempenho em fevereiro recebem o kit; todas ganham comissão pelo cupom.',
       products: ['Kit maquiagem básica', 'Demaquilante marca própria', 'Máscara facial', 'Esmaltes'] },
-    { id: 'k3', title: 'Lançamento marca própria (permutados)', type: 'permuta', status: 'ativa', period: '01/03 a 15/04', ends: '15/04', cats: ['mp'], discount: 15, hashtag: '#NisseiTem', open: false, participants: 40, sales: 18900, orders: 210, posts: 64, tone: 'violet', kit: 'Linha de higiene marca própria (5 itens)',
+    { id: 'k3', title: 'Lançamento marca própria (permutados)', type: 'permuta', status: 'ativa', join: 'convite', prefix: 'NISSEITEM', period: '01/03 a 15/04', ends: '15/04', cats: ['mp'], discount: 15, hashtag: '#NisseiTem', open: false, participants: 40, sales: 18900, orders: 210, posts: 64, tone: 'violet', kit: 'Linha de higiene marca própria (5 itens)',
       brief: 'Receba a nova linha, grave 1 Reels/TikTok de unboxing e 1 de uso em até 15 dias. O briefing completo chega no seu WhatsApp e você agenda a data de entrega.',
       products: ['Sabonete líquido', 'Shampoo', 'Condicionador', 'Desodorante', 'Hidratante'] },
-    { id: 'k4', title: 'Volta às aulas · Infantil', type: 'comissao', status: 'encerrada', period: '01/02 a 28/02', ends: '28/02', cats: ['infantil', 'higiene'], discount: 10, hashtag: '#NisseiVoltaAsAulas', open: true, participants: 860, sales: 74300, orders: 812, posts: 1180, tone: 'teal',
+    { id: 'k4', title: 'Volta às aulas · Infantil', type: 'comissao', status: 'encerrada', join: 'auto', prefix: 'AULAS', period: '01/02 a 28/02', ends: '28/02', cats: ['infantil', 'higiene'], discount: 10, hashtag: '#NisseiVoltaAsAulas', open: true, participants: 860, sales: 74300, orders: 812, posts: 1180, tone: 'teal',
       brief: 'Kit de higiene e cuidados para a volta às aulas.', products: ['Protetor solar infantil', 'Repelente', 'Lenços umedecidos'] },
-    { id: 'k5', title: 'Dia das Mães', type: 'comissao', status: 'rascunho', period: '20/04 a 12/05', ends: '12/05', cats: ['dermo', 'beleza', 'mp'], discount: 10, hashtag: '#NisseiMaes', open: true, participants: 0, sales: 0, orders: 0, posts: 0, tone: 'coral',
+    { id: 'k5', title: 'Dia das Mães', type: 'comissao', status: 'rascunho', join: 'aprovacao', prefix: 'MAES', period: '20/04 a 12/05', ends: '12/05', cats: ['dermo', 'beleza', 'mp'], discount: 10, hashtag: '#NisseiMaes', open: true, participants: 0, sales: 0, orders: 0, posts: 0, tone: 'coral',
       brief: 'Sugestões de presente para o Dia das Mães.', products: ['Kits de presente', 'Perfumaria'] },
   ];
 
@@ -92,7 +92,7 @@
     ['#87955', '09/03', 98.7, 'mp', 'aprovada'], ['#87811', '08/03', 145.2, 'dermo', 'aprovada'], ['#87640', '06/03', 52.9, 'higiene', 'cancelada'],
     ['#87502', '05/03', 228.0, 'dermo', 'aprovada'], ['#87411', '04/03', 76.3, 'beleza', 'aprovada'], ['#87302', '03/03', 134.8, 'mp', 'aprovada'],
     ['#87188', '02/03', 89.9, 'infantil', 'aprovada'],
-  ].map(([id, date, value, cat, st]) => ({ id, date, value, cat, st }));
+  ].map(([id, date, value, cat, st]) => ({ id, date, value, cat, st, campaign: (cat === 'dermo' || cat === 'beleza') ? 'k1' : null, coupon: (cat === 'dermo' || cat === 'beleza') ? 'VERAO-BRUNA' : 'BRUNA10' }));
 
   const valid = ORDERS.filter((o) => o.st !== 'cancelada');
   const marSales = Math.round(valid.reduce((a, o) => a + o.value, 0) * 100) / 100;

@@ -109,6 +109,12 @@
     let sales = c.sales || 0; let orders = c.orders || 0; let comm = commOfC(c); let rateTxt = 'taxa média ' + mixRate().toFixed(1).replace('.', ',') + '% + bônus ' + lv.bonus + ' p.p.';
     if (c.me) { const ok = s.orders.filter((o) => o.st !== 'cancelada'); sales = ok.reduce((a, o) => a + o.value, 0); orders = ok.length; comm = ok.reduce((a, o) => a + commOf(o, lv.bonus), 0); rateTxt = 'calculada pedido a pedido pela categoria'; }
     const posts = VC.POSTS.filter((p) => p.handle === c.handle);
+    const campCoupons = []; // cupom do criador em cada campanha em que participa
+    s.campaigns.forEach((cp) => {
+      if (c.me) { const code = (s.campCoupons || {})[cp.id]; if (code && s.joined.includes(cp.id)) campCoupons.push([cp.title, code]); return; }
+      if (cp.status === 'rascunho' || !prefixOf(cp)) return;
+      if (participantsOf(cp).rows.some((r) => r.cr === c)) campCoupons.push([cp.title, campCouponOf(cp, c)]);
+    });
     const hist = [];
     if (c.status === 'pendente') hist.push(['clock', 'Cadastro recebido e aguardando triagem']);
     else if (c.status === 'reprovado') hist.push(['x', 'Cadastro reprovado na triagem']);
@@ -123,6 +129,7 @@
         <dl class="kv"><dt>Nichos</dt><dd>${c.niches.map(esc).join(', ')}</dd><dt>Redes</dt><dd>${esc(c.net)}</dd><dt>Seguidores</dt><dd>${k(c.followers)}</dd><dt>Engajamento</dt><dd>${eng(c.engagement)}</dd><dt>Nota de aderência</dt><dd>${scoreCell(c.score)}</dd><dt>Entrou em</dt><dd>${esc(c.joined)}</dd></dl>
         <div class="card card-pad"><div class="row-between"><b class="row">${icon('tag', 16)} Cupom</b>${coupon ? '<span class="tag leaf">Ativo no e-commerce</span>' : '<span class="tag">Ainda não gerado</span>'}</div>
           <div style="margin-top:10px;font-weight:900;font-size:20px;letter-spacing:.08em;color:var(--teal)">${coupon ? esc(coupon) : '—'}</div></div>
+        ${campCoupons.length ? `<div class="card card-pad"><b class="row">${icon('megaphone', 16)} Cupons por campanha</b><div class="stack-sm" style="margin-top:10px">${campCoupons.map(([t, code]) => `<div class="row-between"><span class="small">${esc(t)}</span><code>${esc(code)}</code></div>`).join('')}</div></div>` : ''}
         <div class="card card-pad"><b class="row">${icon('wallet', 16)} Vendas e comissão no mês</b>
           <div class="grid3" style="margin-top:12px;gap:8px"><div><div class="small muted">Pedidos</div><b>${fmt(orders)}</b></div><div><div class="small muted">Vendas</div><b>${brl0(sales)}</b></div><div><div class="small muted">Comissão</div><b>${brl(comm)}</b></div></div>
           <div class="small muted" style="margin-top:8px">${rateTxt}</div></div>
@@ -406,27 +413,45 @@
     on('lk-post', () => { closeModal(); toast('Na versão real, o post sai agendado pela API da Meta no perfil da Nissei', 'instagram'); });
   };
 
-  route('/admin/campanhas', Object.assign({ title: 'Campanhas' }, A), (p, q) => {
-    const s = ensure();
-    const f = q.f || '';
-    const list = s.campaigns.filter((c) => !f || c.status === f);
-    const act = s.campaigns.filter((c) => c.status === 'ativa');
-    const cats = s.categories.filter((c) => !c.blocked);
-    const dkey = (d) => { const m = String(d || '').match(/(\d{2})\/(\d{2})/); return m ? +m[2] * 100 + +m[1] : 9999; }; // dd/mm, mesmo ano (2027)
-    const nextEnd = (act.slice().sort((a, b) => dkey(a.ends) - dkey(b.ends))[0] || {}).ends;
+  // ------------------------------------------------------------ modos de entrada, formulário de campanha e participantes
+  const JOIN = { auto: 'Entrada direta', aprovacao: 'Com aprovação da Nissei', convite: 'Só convidados' };
+  const joinOf = (c) => (JOIN[c.join] ? c.join : (c.open === false ? 'convite' : 'auto'));
+  const JOIN_PH = { auto: 'entrada direta', aprovacao: 'entrada com aprovação da Nissei', convite: 'entrada só por convite' };
+  const joinHint = (j) => ({ auto: 'Quem tem o link entra direto e já recebe o cupom da campanha.', aprovacao: 'O criador pede para entrar e a Nissei aprova ou recusa na aba Solicitações.', convite: 'Só entra quem recebeu convite da Nissei.' }[j]);
+  const prefixOf = (c) => String(c.prefix || c.couponPrefix || '').toUpperCase();
+  const firstCode = (x) => norm(x.first || String(x.name || '').split(' ')[0]).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const campCouponOf = (c, x) => { // cupom do criador na campanha: persona vem do estado, demais prefixo-NOME
+    if (x.me) { const cc = S().campCoupons || {}; if (cc[c.id]) return cc[c.id]; return ''; }
+    const pre = (c.couponAt && c.couponAt[x.id]) || c.oldPrefix || prefixOf(c); // prefixo ativo quando o criador entrou
+    return pre ? pre + '-' + firstCode(x) : '';
+  };
+  const decisionsOf = (c) => { const s = ensure(); s.partDecisions = s.partDecisions || {}; return (s.partDecisions[c.id] = s.partDecisions[c.id] || {}); };
+  const removedOf = (c) => { const s = ensure(); s.partRemoved = s.partRemoved || {}; return (s.partRemoved[c.id] = s.partRemoved[c.id] || {}); };
+  const toIso = (dm_) => { const m = String(dm_ || '').match(/(\d{2})\/(\d{2})/); return m ? '2027-' + m[2] + '-' + m[1] : ''; };
 
-    on('nc', () => modal(modalH('Nova campanha', 'A campanha aparece na área dos criadores assim que for publicada.') + `<div class="modal-b stack">
-      <div class="field"><label>Nome da campanha</label><input class="input" id="nc-title" placeholder="Ex.: Dia das Mães · Presentes"></div>
-      <div class="grid2"><div class="field"><label>Modelo</label><select class="select" id="nc-type"><option value="comissao">Comissão por venda</option><option value="permuta">Permuta (envio de produto)</option><option value="ambos">Comissão + produto</option></select></div>
-        <div class="field"><label>Inscrição</label><select class="select" id="nc-open"><option value="1">Aberta: qualquer criador aprovado entra</option><option value="0">Só por convite</option></select></div></div>
-      <div class="grid2"><div class="field"><label>Início</label><input class="input" type="date" id="nc-start" value="2027-03-15" min="2027-03-13"></div><div class="field"><label>Fim</label><input class="input" type="date" id="nc-end" value="2027-04-30"></div></div>
-      <div class="field"><label>Categorias elegíveis</label><div class="chips" id="nc-cats">${cats.map((c) => `<span class="chip ${['dermo', 'beleza'].includes(c.id) ? 'on' : ''}" data-act="nc-cat" data-cat="${esc(c.id)}" tabindex="0">${esc(c.name)} · ${c.rate}%</span>`).join('')}<span class="chip" data-act="nc-meds" style="opacity:.6;cursor:not-allowed">${icon('lock', 13)} Medicamentos</span></div>
+  const campModal = (c) => {
+    const s = ensure(); const edit = !!c; const cats = s.categories.filter((x) => !x.blocked);
+    const pm = edit ? String(c.period || '').match(/(\d{2}\/\d{2}) a (\d{2}\/\d{2})/) : null;
+    const v = edit ? { title: c.title, type: c.type, join: joinOf(c), start: pm ? toIso(pm[1]) : '2027-03-15', end: pm ? toIso(pm[2]) : '2027-04-30', cats: c.cats || [], disc: c.discount || 0, prefix: prefixOf(c), tag: c.hashtag || '', brief: c.brief || '', prods: (c.products || []).join('\n'), kit: c.kit || '', prize: c.prize || '' }
+      : { title: '', type: 'comissao', join: 'auto', start: '2027-03-15', end: '2027-04-30', cats: ['dermo', 'beleza'], disc: 10, prefix: '', tag: '', brief: '', prods: '', kit: '', prize: '' };
+    const opt = (val, lbl, cur) => `<option value="${val}" ${cur === val ? 'selected' : ''}>${lbl}</option>`;
+    return modalH(edit ? 'Editar campanha' : 'Nova campanha', edit ? 'As mudanças valem para a campanha inteira e aparecem na área dos criadores.' : 'A campanha aparece na área dos criadores assim que for publicada.') + `<div class="modal-b stack">
+      <div class="field"><label>Nome da campanha</label><input class="input" id="nc-title" placeholder="Ex.: Dia das Mães · Presentes" value="${esc(v.title)}"></div>
+      <div class="grid2"><div class="field"><label>Modelo</label><select class="select" id="nc-type">${opt('comissao', 'Comissão por venda', v.type)}${opt('permuta', 'Permuta (envio de produto)', v.type)}${opt('ambos', 'Comissão + produto', v.type)}</select></div>
+        <div class="field"><label>Como o criador entra</label><select class="select" id="nc-join">${opt('auto', 'Entrada direta: quem tem o link entra', v.join)}${opt('aprovacao', 'Com aprovação da Nissei', v.join)}${opt('convite', 'Só convidados', v.join)}</select></div></div>
+      <div class="grid2"><div class="field"><label>Início</label><input class="input" type="date" id="nc-start" value="${esc(v.start)}" ${edit ? '' : 'min="2027-03-13"'}></div><div class="field"><label>Fim</label><input class="input" type="date" id="nc-end" value="${esc(v.end)}"></div></div>
+      <div class="field"><label>Categorias elegíveis</label><div class="chips" id="nc-cats">${cats.map((x) => `<span class="chip ${v.cats.includes(x.id) ? 'on' : ''}" data-act="nc-cat" data-cat="${esc(x.id)}" tabindex="0">${esc(x.name)} · ${x.rate}%</span>`).join('')}<span class="chip" data-act="nc-meds" style="opacity:.6;cursor:not-allowed">${icon('lock', 13)} Medicamentos</span></div>
         <div class="hint">Medicamentos ficam fora: publicidade regulada pela ANVISA (RDC 96/2008) e pelo CONAR. A validação final é com o jurídico da Nissei.</div></div>
-      <div class="grid3"><div class="field"><label>Desconto do cupom (%)</label><input class="input" type="number" id="nc-disc" min="0" max="30" value="10"></div><div class="field"><label>Prefixo do cupom</label><input class="input" id="nc-prefix" maxlength="8" placeholder="Ex.: MAES"><div class="hint">Usado para cupons de campanha, ex.: VERAO-BRUNA. Por padrão cada criador usa o cupom pessoal.</div></div><div class="field"><label>Hashtag</label><input class="input" id="nc-tag" placeholder="#NisseiMaes"></div></div>
-      <div class="field"><label>Briefing para o criador</label><textarea class="textarea" id="nc-brief" placeholder="O que gravar, o que mostrar e o tom. Lembre de sinalizar a parceria com #publi."></textarea></div>
-      <div class="grid2"><div class="field"><label>Produtos sugeridos (um por linha)</label><textarea class="textarea" id="nc-prods" placeholder="Hidratante corporal&#10;Protetor solar"></textarea></div><div class="field"><label>Produto ou kit enviado (permuta)</label><input class="input" id="nc-kit" placeholder="Ex.: Kit de presente marca própria"><label style="margin-top:8px">Prêmio top 3 da campanha</label><input class="input" id="nc-prize" placeholder="Ex.: Kit Nissei de R$ 200"></div></div>
-      <label class="check"><input type="checkbox" id="nc-ig" checked> <span>Divulgar no Instagram da Nissei (gera o link de inscrição para copiar)</span></label>
-    </div><div class="modal-f"><button class="btn btn-ghost" data-act="nc-save" data-st="rascunho">Salvar rascunho</button><button class="btn btn-primary" data-act="nc-save" data-st="ativa">${icon('megaphone', 15)} Criar e publicar</button></div>`, { wide: true }));
+      <div class="grid3"><div class="field"><label>Desconto do cupom (%)</label><input class="input" type="number" id="nc-disc" min="0" max="30" value="${esc(v.disc)}"></div><div class="field"><label>Prefixo do cupom</label><input class="input" id="nc-prefix" maxlength="12" placeholder="Ex.: MAES" value="${esc(v.prefix)}"><div class="hint">Cada criador recebe um cupom único da campanha: PREFIXO-NOME (ex.: VERAO-BRUNA)</div>${edit ? `<div class="hint" style="color:#8a5a0a">Se mudar o prefixo, quem já participa mantém o cupom com o prefixo antigo. Quem entrar depois usa o novo.</div>` : ''}</div><div class="field"><label>Hashtag</label><input class="input" id="nc-tag" placeholder="#NisseiMaes" value="${esc(v.tag)}"></div></div>
+      <div class="field"><label>Briefing para o criador</label><textarea class="textarea" id="nc-brief" placeholder="O que gravar, o que mostrar e o tom. Lembre de sinalizar a parceria com #publi.">${esc(v.brief)}</textarea></div>
+      <div class="grid2"><div class="field"><label>Produtos sugeridos (um por linha)</label><textarea class="textarea" id="nc-prods" placeholder="Hidratante corporal&#10;Protetor solar">${esc(v.prods)}</textarea></div><div class="field"><label>Produto ou kit enviado (permuta)</label><input class="input" id="nc-kit" placeholder="Ex.: Kit de presente marca própria" value="${esc(v.kit)}"><label style="margin-top:8px">Prêmio top 3 da campanha</label><input class="input" id="nc-prize" placeholder="Ex.: Kit Nissei de R$ 200" value="${esc(v.prize)}"></div></div>
+      ${edit ? '' : `<label class="check"><input type="checkbox" id="nc-ig" checked> <span>Divulgar no Instagram da Nissei (gera o link de inscrição para copiar)</span></label>`}
+    </div><div class="modal-f">${edit ? `<button class="btn btn-ghost" data-act="close-modal">Cancelar</button><button class="btn btn-primary" data-act="nc-save" data-st="${esc(c.status)}">${icon('check', 15)} Salvar alterações</button>` : `<button class="btn btn-ghost" data-act="nc-save" data-st="rascunho">Salvar rascunho</button><button class="btn btn-primary" data-act="nc-save" data-st="ativa">${icon('megaphone', 15)} Criar e publicar</button>`}</div>`;
+  };
+
+  // registra os handlers do formulário (criar: edit = null; editar: edit = campanha)
+  const bindCampForm = (edit) => {
+    const s = ensure();
     on('nc-cat', (el) => el.classList.toggle('on'));
     on('nc-meds', () => toast('Medicamentos não entram em campanhas de comissão (ANVISA e CONAR). Falta validar com o jurídico', 'lock'));
     on('nc-save', (el) => {
@@ -437,12 +462,27 @@
       if (!catIds.length) { toast('Escolha ao menos uma categoria elegível', 'alert'); return; }
       const a = g('nc-start'); const b = g('nc-end');
       if (!a || !b || b < a) { toast('Confira as datas: o fim não pode ser antes do início', 'alert'); return; }
+      const prefix = norm(g('nc-prefix')).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+      if (prefix.length < 2) { const pe = document.getElementById('nc-prefix'); if (pe) { pe.classList.add('err'); pe.focus(); } toast('Informe o prefixo do cupom da campanha (ex.: MAES)', 'alert'); return; }
+      if (s.campaigns.some((x) => x !== edit && prefixOf(x) === prefix)) { toast('Esse prefixo já é usado em outra campanha. Escolha outro', 'alert'); return; }
       const disc = Math.min(30, Math.max(0, +g('nc-disc') || 0));
-      const type = g('nc-type') || 'comissao'; const prefix = norm(g('nc-prefix')).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+      const type = g('nc-type') || 'comissao'; const join = JOIN[g('nc-join')] ? g('nc-join') : 'auto';
       let tag = g('nc-tag').replace(/\s+/g, ''); if (tag && tag[0] !== '#') tag = '#' + tag;
       const prods = g('nc-prods').split('\n').map((x) => x.trim()).filter(Boolean);
+      const brief = g('nc-brief') || 'Mostre o produto no seu dia a dia, fale da sua experiência real e use o cupom na tela. Sinalize a parceria com #publi.';
+      const fields = { title, type, period: dm(a) + ' a ' + dm(b), ends: dm(b), cats: catIds, discount: disc, hashtag: tag || '#NisseiCreators', join, open: join !== 'convite', brief, products: prods.length ? prods : catIds.map((id) => catName(id)), prefix, prize: g('nc-prize') };
+      if (edit) {
+        const oldPrefix = prefixOf(edit);
+        Object.assign(edit, fields); delete edit.couponPrefix;
+        if (oldPrefix && oldPrefix !== prefix) { edit.prefixHistory = [oldPrefix].concat(edit.prefixHistory || []); if (!edit.oldPrefix) edit.oldPrefix = oldPrefix; }
+        if (edit.oldPrefix === prefix) delete edit.oldPrefix;
+        if (g('nc-kit')) edit.kit = g('nc-kit'); else delete edit.kit;
+        save(); closeModal(); render();
+        toast(oldPrefix && oldPrefix !== prefix ? 'Campanha atualizada. Quem já participa mantém o cupom ' + oldPrefix + '-NOME e os novos usam ' + prefix + '-NOME' : 'Campanha atualizada', 'check');
+        return;
+      }
       const tones = ['blue', 'sun', 'violet', 'teal', 'coral'];
-      const c = { id: 'c' + Date.now().toString(36), title, type, status: el.dataset.st, period: dm(a) + ' a ' + dm(b), ends: dm(b), cats: catIds, discount: disc, hashtag: tag || '#NisseiCreators', open: g('nc-open') !== '0', participants: 0, sales: 0, orders: 0, posts: 0, tone: tones[s.campaigns.length % tones.length], brief: g('nc-brief') || 'Mostre o produto no seu dia a dia, fale da sua experiência real e use o cupom na tela. Sinalize a parceria com #publi.', products: prods.length ? prods : catIds.map((id) => catName(id)), couponPrefix: prefix, prize: g('nc-prize') };
+      const c = Object.assign({ id: 'c' + Date.now().toString(36), status: el.dataset.st, participants: 0, sales: 0, orders: 0, posts: 0, tone: tones[s.campaigns.length % tones.length] }, fields);
       if (g('nc-kit')) c.kit = g('nc-kit');
       const ig = !!(document.getElementById('nc-ig') || {}).checked;
       s.campaigns.unshift(c); save(); closeModal();
@@ -451,12 +491,25 @@
       toast(c.status === 'ativa' ? 'Campanha publicada. Já aparece para os criadores' : 'Rascunho salvo', 'megaphone');
       if (ig) { bindLink(c); linkModal(c); }
     });
+  };
+
+  route('/admin/campanhas', Object.assign({ title: 'Campanhas' }, A), (p, q) => {
+    const s = ensure();
+    const f = q.f || '';
+    const list = s.campaigns.filter((c) => !f || c.status === f);
+    const act = s.campaigns.filter((c) => c.status === 'ativa');
+    const cats = s.categories.filter((c) => !c.blocked);
+    const dkey = (d) => { const m = String(d || '').match(/(\d{2})\/(\d{2})/); return m ? +m[2] * 100 + +m[1] : 9999; }; // dd/mm, mesmo ano (2027)
+    const nextEnd = (act.slice().sort((a, b) => dkey(a.ends) - dkey(b.ends))[0] || {}).ends;
+
+    on('nc', () => modal(campModal(null), { wide: true }));
+    bindCampForm(null);
 
     return `<div class="page">${pageH('Campanhas', 'Crie campanhas de comissão, permuta ou os dois. Os criadores entram pelo link ou por convite.', '<button class="btn btn-primary" data-act="nc" data-tour="ad-new-campaign">' + icon('plus', 16) + ' Nova campanha</button>')}
       <div class="kpis">${kpi('Campanhas ativas', fmt(act.length), 'prazo mais próximo: ' + esc(nextEnd || '—'), 'megaphone')}${kpi('Participações', fmt(act.reduce((a, c) => a + (c.participants || 0), 0)), 'criadores em campanhas ativas', 'users')}${kpi('Vendas das campanhas ativas', brl0(act.reduce((a, c) => a + (c.sales || 0), 0)), fmt(act.reduce((a, c) => a + (c.orders || 0), 0)) + ' pedidos', 'cart')}${kpi('Conteúdos captados', fmt(act.reduce((a, c) => a + (c.posts || 0), 0)), 'campanhas ativas, por hashtag e marcação', 'video')}</div>
       <div class="tabs">${[['', 'Todas'], ['ativa', 'Ativas'], ['rascunho', 'Rascunhos'], ['encerrada', 'Encerradas']].map(([v, l]) => `<button class="${f === v ? 'on' : ''}" data-go="/admin/campanhas${v ? '?f=' + v : ''}">${l} (${v ? s.campaigns.filter((c) => c.status === v).length : s.campaigns.length})</button>`).join('')}</div>
       <div class="stack">${list.map((c) => `<div class="card card-pad" style="cursor:pointer" data-go="/admin/campanhas/${esc(c.id)}">
-        <div class="row-between" style="flex-wrap:wrap;gap:10px"><div class="row" style="gap:14px;min-width:0"><div class="thumb ${esc(c.tone || 'blue')}" style="width:54px;height:54px;flex:none">${icon('megaphone', 24)}</div><div style="min-width:0"><h3 style="font-size:17px">${esc(c.title)}</h3><div class="small muted">${campType(c.type)} · ${esc(c.period)} · ${esc(c.hashtag || '')} · ${c.open ? 'inscrição aberta' : 'por convite'}</div></div></div>${campTag(c.status)}</div>
+        <div class="row-between" style="flex-wrap:wrap;gap:10px"><div class="row" style="gap:14px;min-width:0"><div class="thumb ${esc(c.tone || 'blue')}" style="width:54px;height:54px;flex:none">${icon('megaphone', 24)}</div><div style="min-width:0"><h3 style="font-size:17px">${esc(c.title)}</h3><div class="small muted">${campType(c.type)} · ${esc(c.period)} · ${esc(c.hashtag || '')} · ${JOIN[joinOf(c)]}${prefixOf(c) ? ' · cupom ' + esc(prefixOf(c)) + '-NOME' : ''}</div></div></div>${campTag(c.status)}</div>
         <div class="funnel" style="margin-top:14px;grid-template-columns:repeat(4,1fr)"><div class="f"><span>Criadores</span><b>${fmt(c.participants || 0)}</b></div><div class="f"><span>Vendas</span><b>${brl0(c.sales || 0)}</b></div><div class="f"><span>Pedidos</span><b>${fmt(c.orders || 0)}</b></div><div class="f"><span>Conteúdos</span><b>${fmt(c.posts || 0)}</b></div></div></div>`).join('') || `<div class="card"><div class="empty">${icon('megaphone', 28)}<p>Nenhuma campanha neste filtro.</p></div></div>`}</div></div>`;
   });
 
@@ -472,12 +525,15 @@
     }
     const me = VC.creators[0]; if (me && s.joined.includes(c.id) && !rows.includes(me)) rows.unshift(me);
     (s.invites[c.id] || []).forEach((id) => { const x = byId(id); if (x && !rows.includes(x) && stOf(x) === 'ativo') rows.push(x); });
+    const dec = (s.partDecisions && s.partDecisions[c.id]) || {}; const rem = (s.partRemoved && s.partRemoved[c.id]) || {};
+    Object.keys(dec).forEach((id) => { const x = byId(id); if (dec[id] === 'aprovado' && x && !x.me && !rows.includes(x)) rows.push(x); });
+    rows = rows.filter((x) => x.me || !(x.id != null && rem[x.id])); // persona: só vale S().joined
     const wt = (x) => (x.sales || 0) + 40 + (hash(x.handle || x.name) % 60);
     const tw = rows.reduce((a, x) => a + wt(x), 0) || 1; const frac = rows.length / Math.max(P, rows.length || 1);
     const rate = avgCatRate(c.cats);
     const out = rows.map((x) => {
       if (x.me && S().me) { // persona: pedidos reais da própria conta nas categorias da campanha, mesma conta da tela dela
-        const bonus = level(S().me.lifetime || 0).bonus; const os = s.orders.filter((o) => o.st !== 'cancelada' && (c.cats || []).includes(o.cat));
+        const bonus = level(S().me.lifetime || 0).bonus; const os = s.orders.filter((o) => o.st !== 'cancelada' && o.campaign === c.id);
         return { cr: x, sales: os.reduce((a, o) => a + o.value, 0), orders: os.length, comm: os.reduce((a, o) => a + commOf(o, bonus), 0) };
       }
       // demais: parcela estimada da campanha, limitada ao total que o criador vendeu no mês
@@ -488,40 +544,118 @@
     return { rows: out.sort((a, b) => b.sales - a.sales), P: Math.max(P, rows.length) };
   };
 
-  route('/admin/campanhas/:id', Object.assign({ title: 'Campanha' }, A), (pr) => {
+  // solicitações de entrada (campanhas com aprovação): amostra determinística + a persona quando pendente
+  const pendingOf = (c, activeRows) => {
+    if (joinOf(c) !== 'aprovacao') return [];
+    const s = ensure(); const dec = decisionsOf(c); const rem = removedOf(c);
+    const taken = new Set(activeRows.map((r) => r.cr.id));
+    const pool = VC.creators.filter((x) => !x.me && stOf(x) === 'ativo' && !taken.has(x.id) && !dec[x.id] && !rem[x.id] && (c.type === 'permuta' ? x.type !== 'afiliado' : x.type === 'afiliado' || c.type === 'ambos'));
+    const list = pool.slice().sort((a, b) => hash(a.id + c.id + 'req') - hash(b.id + c.id + 'req')).slice(0, 6);
+    const me = VC.creators[0];
+    if (me && s.joinReq && s.joinReq[c.id] === 'pendente') list.unshift(me);
+    return list;
+  };
+  const approveReq = (c, ids) => {
+    const s = ensure(); const dec = decisionsOf(c); const codes = []; const pre = prefixOf(c);
+    ids.forEach((id) => {
+      const x = byId(id); if (!x) return;
+      if (x.me ? (!s.joinReq || s.joinReq[c.id] !== 'pendente') : dec[x.id]) return;
+      dec[x.id] = 'aprovado'; c.participants = (c.participants || 0) + 1;
+      if (x.me) {
+        s.joinReq[c.id] = 'aprovado';
+        if (!s.joined.includes(c.id)) s.joined.push(c.id);
+        s.campCoupons = s.campCoupons || {};
+        if (!s.campCoupons[c.id]) s.campCoupons[c.id] = (pre ? pre + '-' : '') + (firstCode((S().me) || {}) || 'CRIADOR');
+        codes.push(s.campCoupons[c.id]);
+        if (App.notify) App.notify({ icon: 'userCheck', tone: 'leaf', title: 'Você entrou em ' + c.title, text: 'Seu cupom da campanha é ' + s.campCoupons[c.id] + '. O briefing foi enviado no WhatsApp.', go: '/app/campanhas/' + c.id });
+      } else { c.couponAt = c.couponAt || {}; c.couponAt[x.id] = pre; codes.push(campCouponOf(c, x)); }
+    });
+    sel.clear(); save(); return codes;
+  };
+  const rejectReq = (c, ids) => {
+    const s = ensure(); const dec = decisionsOf(c); let n = 0;
+    ids.forEach((id) => {
+      const x = byId(id); if (!x) return;
+      if (x.me ? (!s.joinReq || s.joinReq[c.id] !== 'pendente') : dec[x.id]) return;
+      dec[x.id] = 'recusado'; n++;
+      if (x.me) { s.joinReq = s.joinReq || {}; s.joinReq[c.id] = 'recusado'; if (App.notify) App.notify({ icon: 'info', tone: 'sun', title: 'Pedido para ' + c.title, text: 'A Nissei não aprovou desta vez. Veja as outras campanhas abertas.', go: '/app/campanhas' }); }
+    });
+    sel.clear(); save(); return n;
+  };
+
+  route('/admin/campanhas/:id', Object.assign({ title: 'Campanha' }, A), (pr, q) => {
     const s = ensure(); bindCommon(); resetSel();
     const c = App.campaign(pr.id);
     if (!c) return `<div class="page">${pageH('Campanha não encontrada', 'Ela pode ter sido removida ou o link está incorreto.', '<button class="btn btn-primary" data-go="/admin/campanhas">Voltar para as campanhas</button>')}</div>`;
     const { rows, P } = participantsOf(c);
+    const pt = q && q.pt === 'sol' ? 'sol' : 'ativos'; const pend = pendingOf(c, rows); const jm = joinOf(c);
+    const mine = (Array.isArray(s.myPosts) ? s.myPosts : []).filter((x) => x.campaign === c.id);
     const rate = avgCatRate(c.cats); const comm = (c.sales || 0) * rate / 100;
     const posts = VC.POSTS.filter((x) => x.campaign === c.id);
     const cats = (c.cats || []);
     bindLink(c);
     on('link', () => linkModal(c));
-    on('toggle-open', () => { c.open = !c.open; save(); render(); toast(c.open ? 'Inscrição aberta: quem tem o link entra direto' : 'Campanha só por convite', 'link'); });
+    on('set-join', (el) => { const j = el.dataset.j; if (!JOIN[j]) return; c.join = j; c.open = j !== 'convite'; save(); render(); toast('Entrada alterada: ' + JOIN_PH[j].replace(/^entrada /, '') + '. ' + joinHint(j), 'link'); });
+    on('edit', () => modal(campModal(c), { wide: true }));
+    bindCampForm(c);
+    on('pick', (el) => { const id = +el.dataset.id; if (sel.has(id)) sel.delete(id); else sel.add(id); render(); });
+    on('pick-all', (el) => { if (el.checked) pend.forEach((x) => sel.add(x.id)); else sel.clear(); render(); });
+    const afterApprove = (codes) => { render(); if (!codes.length) return; toast(codes.length === 1 ? 'Aprovado: cupom ' + codes[0] + ' enviado no WhatsApp' : codes.length + ' criadores aprovados. Cupons enviados no WhatsApp, ex.: ' + codes[0], 'userCheck'); };
+    on('req-ok', (el) => afterApprove(approveReq(c, [+el.dataset.id])));
+    on('req-no', (el) => { const n = rejectReq(c, [+el.dataset.id]); render(); if (n) toast('Pedido recusado. O criador recebe um aviso', 'x'); });
+    on('req-bulk-ok', () => afterApprove(approveReq(c, Array.from(sel))));
+    on('req-bulk-no', () => { const n = rejectReq(c, Array.from(sel)); render(); if (n) toast(n + ' pedidos recusados. Os criadores recebem um aviso', 'x'); });
+    on('part-rm', (el) => { const x = byId(el.dataset.id); if (!x) return; modal(modalH('Remover da campanha', esc(nameOf(x)) + ' · ' + esc(c.title)) + `<div class="modal-b stack"><div class="field"><label>Motivo</label><select class="select" id="rm-r"><option>Descumprimento das regras de publicidade</option><option>Divulgação de medicamentos</option><option>Sem entregas no prazo</option><option>Pedido do próprio criador</option><option>Outro motivo</option></select></div><div class="notice sun">${icon('info', 18)}<div>O cupom da campanha deixa de valer para novas vendas. Pedidos já feitos continuam na comissão. O criador é avisado.</div></div></div><div class="modal-f"><button class="btn btn-ghost" data-act="close-modal">Cancelar</button><button class="btn btn-danger" data-act="part-rm-ok" data-id="${x.id}">Remover da campanha</button></div>`, { nofocus: true }); });
+    on('part-rm-ok', (el) => {
+      const x = byId(el.dataset.id); if (!x) return; const r = document.getElementById('rm-r');
+      removedOf(c)[x.id] = { reason: r ? r.value : 'Outro motivo', date: '13/03' };
+      c.participants = Math.max(0, (c.participants || 0) - 1);
+      if (x.me) { s.joined = s.joined.filter((id) => id !== c.id); s.joinReq = s.joinReq || {}; s.joinReq[c.id] = 'removido'; if (s.campCoupons) delete s.campCoupons[c.id]; if (App.notify) App.notify({ icon: 'alert', tone: 'coral', title: 'Você foi removida de ' + c.title, text: 'Motivo: ' + (r ? r.value : 'outro motivo') + '. Fale com o suporte se tiver dúvidas.', go: '/app/campanhas' }); }
+      save(); closeModal(); render(); toast('Criador removido da campanha. O aviso vai pelo WhatsApp', 'x');
+    });
+    const setPost = (id, patch) => { const x = (s.myPosts || []).find((y) => y.id === id); if (!x) return null; Object.assign(x, patch); if (patch.status === 'validado') delete x.note; save(); return x; };
+    on('post-ok', (el) => { if (setPost(el.dataset.id, { status: 'validado' })) { if (App.notify) App.notify({ icon: 'check', tone: 'leaf', title: 'Conteúdo validado', text: 'A Nissei validou seu conteúdo em ' + c.title + '.', go: '/app/campanhas/' + c.id }); render(); toast('Conteúdo validado', 'check'); } });
+    on('post-no', (el) => modal(modalH('Recusar conteúdo', esc(c.title)) + `<div class="modal-b stack"><div class="field"><label>Motivo para o criador</label><textarea class="textarea" id="pn-note" placeholder="Ex.: faltou a sinalização #publi na legenda"></textarea></div></div><div class="modal-f"><button class="btn btn-ghost" data-act="close-modal">Cancelar</button><button class="btn btn-danger" data-act="post-no-ok" data-id="${esc(el.dataset.id)}">Recusar conteúdo</button></div>`, { nofocus: true }));
+    on('post-no-ok', (el) => {
+      const n = document.getElementById('pn-note'); const note = n ? n.value.trim() : '';
+      if (!note) { if (n) { n.classList.add('err'); n.focus(); } toast('Explique o motivo para o criador ajustar', 'alert'); return; }
+      if (setPost(el.dataset.id, { status: 'recusado', note })) { if (App.notify) App.notify({ icon: 'alert', tone: 'coral', title: 'Conteúdo recusado', text: note, go: '/app/campanhas/' + c.id }); closeModal(); render(); toast('Conteúdo recusado. O criador recebe o motivo', 'x'); }
+    });
     on('publish', () => { c.status = 'ativa'; save(); if (App.notify) App.notify({ icon: 'megaphone', tone: 'teal', title: 'Nova campanha: ' + c.title, text: campType(c.type) + ' · até ' + c.ends, go: '/app/campanhas/' + c.id }); render(); toast('Campanha publicada para os criadores', 'megaphone'); });
     on('end', () => modal(modalH('Encerrar campanha', esc(c.title)) + `<div class="modal-b stack"><div class="notice sun">${icon('alert', 18)}<div>Os criadores deixam de ver a campanha como aberta e novas vendas dela não entram mais no ranking. Pedidos já feitos continuam valendo para a comissão.</div></div></div><div class="modal-f"><button class="btn btn-ghost" data-act="close-modal">Cancelar</button><button class="btn btn-danger" data-act="end-ok">Encerrar campanha</button></div>`, { nofocus: true }));
     on('end-ok', () => { c.status = 'encerrada'; save(); closeModal(); render(); toast('Campanha encerrada', 'check'); });
-    on('csv', () => { downloadCsv('campanha-' + c.id + '-vendas.csv', [['Criador', '@', 'Cupom', 'Pedidos', 'Vendas (R$)', 'Comissão (R$)']].concat(rows.map((r) => [nameOf(r.cr), r.cr.handle, couponOf(r.cr) || r.cr.coupon || '', r.orders, r.sales.toFixed(2), r.comm.toFixed(2)]))); toast('Vendas por criador exportadas (amostra do mockup)', 'download'); });
-    const actions = (c.status === 'rascunho' ? `<button class="btn btn-primary" data-act="publish">${icon('megaphone', 15)} Publicar</button>` : '') + (c.status !== 'encerrada' ? `<button class="btn btn-ghost" data-act="end">Encerrar campanha</button>` : '');
+    on('csv', () => { downloadCsv('campanha-' + c.id + '-vendas.csv', [['Criador', '@', 'Cupom', 'Pedidos', 'Vendas (R$)', 'Comissão (R$)']].concat(rows.map((r) => [nameOf(r.cr), r.cr.handle, campCouponOf(c, r.cr), r.orders, r.sales.toFixed(2), r.comm.toFixed(2)]))); toast('Vendas por criador exportadas (amostra do mockup)', 'download'); });
+    const actions = `<button class="btn btn-soft" data-act="edit">${icon('pencil', 15)} Editar campanha</button>` + (c.status === 'rascunho' ? `<button class="btn btn-primary" data-act="publish">${icon('megaphone', 15)} Publicar</button>` : '') + (c.status !== 'encerrada' ? `<button class="btn btn-ghost" data-act="end">Encerrar campanha</button>` : '');
 
     return `<div class="page">${pageH(esc(c.title), campType(c.type) + ' · ' + esc(c.period) + ' · ' + esc(c.hashtag || ''), campTag(c.status) + actions, '<a data-go="/admin/campanhas">Campanhas</a>' + icon('right', 12))}
-      <div class="kpis">${kpi('Criadores', fmt(P), c.open ? 'inscrição aberta' : 'só por convite', 'users')}${kpi('Vendas', brl0(c.sales || 0), fmt(c.orders || 0) + ' pedidos', 'cart')}${kpi('Ticket médio', brl(c.orders ? c.sales / c.orders : 0), 'cupom de ' + (c.discount || 0) + '% para o cliente', 'tag')}${kpi('Comissão estimada', brl0(comm), 'taxa média de ' + rate.toFixed(1).replace('.', ',') + '% das categorias, sem bônus de nível', 'wallet')}</div>
+      <div class="kpis">${kpi('Criadores', fmt(P), JOIN[jm], 'users')}${kpi('Vendas', brl0(c.sales || 0), fmt(c.orders || 0) + ' pedidos', 'cart')}${kpi('Ticket médio', brl(c.orders ? c.sales / c.orders : 0), 'cupom de ' + (c.discount || 0) + '% para o cliente', 'tag')}${kpi('Comissão estimada', brl0(comm), 'taxa média de ' + rate.toFixed(1).replace('.', ',') + '% das categorias, sem bônus de nível', 'wallet')}</div>
       <div class="cols">
         <div class="stack">
+          <div class="card" id="ad-part"><div class="card-h"><h3>${icon('users', 17)} Participantes</h3><span class="small muted">${JOIN[jm]}</span></div>
+            <div class="tabs" style="padding:0 16px">${[['ativos', 'Ativos', rows.length], ['sol', 'Solicitações', pend.length]].map(([v, l, n]) => `<button class="${pt === v ? 'on' : ''}" data-go="/admin/campanhas/${esc(c.id)}${v === 'sol' ? '?pt=sol' : ''}">${l} <span class="tag ${v === 'sol' && n ? 'sun' : ''}" style="margin-left:4px">${n}</span></button>`).join('')}</div>
+            ${pt === 'sol' ? (jm !== 'aprovacao' ? `<div class="card-b"><div class="empty">${icon('userCheck', 28)}<p>Esta campanha tem ${JOIN_PH[jm]}, então não recebe solicitações. Para aprovar os pedidos um a um, mude para "Com aprovação da Nissei".</p></div></div>` : pend.length ? `<div class="table-wrap"><table class="t"><thead><tr><th style="width:36px"><input type="checkbox" data-change="pick-all" ${pend.every((x) => sel.has(x.id)) ? 'checked' : ''} aria-label="Selecionar todas as solicitações"></th><th>Criador</th><th>Praça</th><th>Nota</th><th>Seguidores</th><th></th></tr></thead><tbody>
+              ${pend.map((x) => `<tr class="${sel.has(x.id) ? 'sel' : ''}"><td><input type="checkbox" ${sel.has(x.id) ? 'checked' : ''} data-change="pick" data-id="${x.id}" aria-label="Selecionar ${esc(nameOf(x))}"></td><td><button class="who" data-act="open" data-id="${x.id}" style="text-align:left">${avatar(nameOf(x), 'sm')}<div><b>${esc(nameOf(x))}${x.me ? ' <span class="tag teal">persona</span>' : ''}</b><span>${esc(x.handle)}</span></div></button></td><td class="small">${esc(x.city)}/${esc(x.uf)}</td><td>${scoreCell(x.score || 0)}</td><td class="small">${k(x.followers || 0)}</td><td><div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn btn-leaf btn-sm" data-act="req-ok" data-id="${x.id}">${icon('check', 14)} Aprovar</button><button class="btn btn-ghost btn-sm" data-act="req-no" data-id="${x.id}" aria-label="Recusar ${esc(nameOf(x))}">${icon('x', 14)}</button></div></td></tr>`).join('')}
+              </tbody></table></div>${sel.size ? `<div class="bulkbar"><b>${sel.size} selecionado${sel.size > 1 ? 's' : ''}</b><span style="width:8px"></span><button class="btn btn-leaf btn-sm" data-act="req-bulk-ok">${icon('check', 14)} Aprovar</button><button class="btn btn-ghost btn-sm" data-act="req-bulk-no">${icon('x', 14)} Recusar</button></div>` : ''}<div class="small muted" style="padding:12px 16px">Amostra das solicitações mais recentes. Ao aprovar, o criador recebe o cupom ${prefixOf(c) ? esc(prefixOf(c)) + '-NOME' : 'da campanha'} e o briefing no WhatsApp.</div>` : `<div class="card-b"><div class="empty">${icon('userCheck', 28)}<p>Nenhuma solicitação pendente. Quem pedir para entrar aparece aqui.</p></div></div>`)
+            : rows.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>Criador</th><th>Praça</th><th>Cupom da campanha</th><th></th></tr></thead><tbody>
+              ${rows.slice(0, 10).map((r) => `<tr><td><button class="who" data-act="open" data-id="${r.cr.id}" style="text-align:left">${avatar(nameOf(r.cr), 'sm')}<div><b>${esc(nameOf(r.cr))}${r.cr.me ? ' <span class="tag teal">persona</span>' : ''}</b><span>${esc(r.cr.handle)}</span></div></button></td><td class="small">${esc(r.cr.city)}/${esc(r.cr.uf)}</td><td><code>${esc(campCouponOf(c, r.cr) || '—')}</code></td><td>${r.cr.id ? `<button class="btn btn-ghost btn-sm" data-act="part-rm" data-id="${r.cr.id}">Remover da campanha</button>` : ''}</td></tr>`).join('')}
+              </tbody></table></div><div class="small muted" style="padding:12px 16px">Mostrando ${Math.min(10, rows.length)} de ${fmt(P)} participantes.${Object.keys(removedOf(c)).length ? ' ' + Object.keys(removedOf(c)).length + ' removido(s) desta campanha.' : ''}</div>` : `<div class="card-b"><div class="empty">${icon('users', 28)}<p>Ainda não há participantes ativos.</p></div></div>`}</div>
           <div class="card" data-tour="ad-campaign-sales"><div class="card-h"><h3>${icon('cart', 17)} Vendas por criador</h3><button class="btn btn-ghost btn-sm" data-act="csv">${icon('download', 14)} Exportar CSV</button></div>
-            <div class="table-wrap"><table class="t"><thead><tr><th>Criador</th><th>Cupom</th><th>Pedidos</th><th>Vendas</th><th>Comissão</th></tr></thead><tbody>
-            ${rows.slice(0, 15).map((r) => `<tr><td>${r.cr.id ? `<button class="who" data-act="open" data-id="${r.cr.id}" style="text-align:left">${avatar(nameOf(r.cr), 'sm')}<div><b>${esc(nameOf(r.cr))}${r.cr.me ? ' <span class="tag teal">persona</span>' : ''}</b><span>${esc(r.cr.handle)} · ${esc(r.cr.city)}/${esc(r.cr.uf)}</span></div></button>` : `<div class="who">${avatar(nameOf(r.cr), 'sm')}<div><b>${esc(nameOf(r.cr))}</b><span>${esc(r.cr.handle)}</span></div></div>`}</td><td><code>${esc(couponOf(r.cr) || r.cr.coupon || '—')}</code></td><td>${fmt(r.orders)}</td><td>${brl0(r.sales)}</td><td>${brl0(r.comm)}</td></tr>`).join('') || `<tr><td colspan="5"><div class="empty">${icon('users', 28)}<p>Ainda não há participantes. Divulgue o link de inscrição.</p></div></td></tr>`}
+            <div class="table-wrap"><table class="t"><thead><tr><th>Criador</th><th>Cupom da campanha</th><th>Pedidos</th><th>Vendas</th><th>Comissão</th></tr></thead><tbody>
+            ${rows.slice(0, 15).map((r) => `<tr><td>${r.cr.id ? `<button class="who" data-act="open" data-id="${r.cr.id}" style="text-align:left">${avatar(nameOf(r.cr), 'sm')}<div><b>${esc(nameOf(r.cr))}${r.cr.me ? ' <span class="tag teal">persona</span>' : ''}</b><span>${esc(r.cr.handle)} · ${esc(r.cr.city)}/${esc(r.cr.uf)}</span></div></button>` : `<div class="who">${avatar(nameOf(r.cr), 'sm')}<div><b>${esc(nameOf(r.cr))}</b><span>${esc(r.cr.handle)}</span></div></div>`}</td><td><code>${esc(campCouponOf(c, r.cr) || '—')}</code></td><td>${fmt(r.orders)}</td><td>${brl0(r.sales)}</td><td>${brl0(r.comm)}</td></tr>`).join('') || `<tr><td colspan="5"><div class="empty">${icon('users', 28)}<p>Ainda não há participantes. Divulgue o link de inscrição.</p></div></td></tr>`}
             </tbody></table></div>
             ${rows.length ? `<div class="small muted" style="padding:12px 16px">Amostra de ${Math.min(15, rows.length)} criadores${P > rows.length ? ' (≈ ' + fmt(P) + ' participantes no total)' : ''}. Os totais da campanha estão nos indicadores acima.</div>` : ''}</div>
           <div class="card"><div class="card-h"><h3>${icon('video', 17)} Conteúdos da campanha</h3><span class="small muted">${fmt(c.posts || 0)} captados por hashtag</span></div><div class="card-b">${posts.length ? `<div class="grid3" style="gap:12px">${posts.map((x) => `<div class="card card-pad" style="padding:12px"><div class="thumb ${x.tone === 'blue' ? 'teal' : esc(x.tone)}" style="height:90px">${icon('play', 24)}</div><b style="display:block;margin-top:8px;font-size:13px">${esc(x.who)}</b><div class="small muted">${esc(x.type)} · ${esc(x.net)}</div><div class="small" style="margin-top:4px">${k(x.views)} views · <b>${brl0(x.sales)}</b></div></div>`).join('')}</div>` : `<div class="empty">${icon('video', 28)}<p>Nenhum conteúdo captado ainda para esta campanha.</p></div>`}</div></div>
+          ${mine.length ? `<div class="card"><div class="card-h"><h3>${icon('link', 17)} Conteúdos registrados pelo criador</h3><span class="small muted">Bruna Takeda · ${mine.length}</span></div><div class="card-b stack-sm">
+            <div class="notice">${icon('info', 18)}<div>Confira se a legenda traz <b>#publi</b> (ou #parceria) e se não cita medicamentos. Sem a sinalização, recuse e peça o ajuste.</div></div>
+            ${mine.map((x) => `<div class="ad-trow"><div style="min-width:0"><b class="small">${esc(x.net)} · ${esc(x.format || '')} · ${esc(x.date || '')}</b><div class="small muted" style="overflow-wrap:anywhere">${/^https?:\/\//.test(x.url || '') ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.url)}</a>` : esc(x.url || '')}</div>${x.note ? `<div class="small" style="color:#9a2f27">Motivo: ${esc(x.note)}</div>` : ''}</div><div class="row" style="gap:6px;flex-wrap:wrap;justify-content:flex-end">${x.status === 'validado' ? '<span class="tag leaf">Validado</span>' : x.status === 'recusado' ? '<span class="tag coral">Recusado</span>' : '<span class="tag sun">Registrado</span>'}${x.status !== 'validado' ? `<button class="btn btn-leaf btn-sm" data-act="post-ok" data-id="${esc(x.id)}">Validar</button>` : ''}${x.status !== 'recusado' ? `<button class="btn btn-ghost btn-sm" data-act="post-no" data-id="${esc(x.id)}">Recusar</button>` : ''}</div></div>`).join('')}</div></div>` : ''}
         </div>
         <div class="stack">
           <div class="card"><div class="card-h"><h3>${icon('link', 17)} Link de inscrição</h3></div><div class="card-b stack-sm">
             <div class="ad-link"><input class="input" readonly value="${esc(enrollLink(c))}" aria-label="Link de inscrição"></div>
-            <div class="row" style="flex-wrap:wrap"><button class="btn btn-primary btn-sm" data-act="link">${icon('copy', 14)} Copiar e divulgar</button><button class="btn btn-ghost btn-sm" data-act="toggle-open">${c.open ? 'Passar para só convite' : 'Abrir inscrição'}</button></div>
-            <div class="small muted">${c.open ? 'Qualquer criador aprovado entra pelo link.' : 'Só entra quem recebeu convite.'}</div></div></div>
-          <div class="card"><div class="card-h"><h3>Regras da campanha</h3></div><div class="card-b"><dl class="kv"><dt>Categorias</dt><dd>${cats.map((id) => esc(catName(id)) + ' (' + rateOf(id) + '%)').join(', ') || '—'}</dd><dt>Desconto do cupom</dt><dd>${c.discount || 0}%</dd>${c.couponPrefix ? '<dt>Prefixo</dt><dd><code>' + esc(c.couponPrefix) + '</code></dd>' : ''}<dt>Hashtag</dt><dd>${esc(c.hashtag || '—')}</dd>${c.kit ? '<dt>Produto enviado</dt><dd>' + esc(c.kit) + '</dd>' : ''}${c.prize ? '<dt>Prêmio top 3</dt><dd>' + esc(c.prize) + '</dd>' : ''}<dt>Compliance</dt><dd>#publi obrigatório. Medicamentos fora.</dd></dl>
+            <div class="row" style="flex-wrap:wrap"><button class="btn btn-primary btn-sm" data-act="link">${icon('copy', 14)} Copiar e divulgar</button></div>
+            <div class="seg-mini" role="group" aria-label="Como o criador entra" style="flex-wrap:wrap">${Object.keys(JOIN).map((j) => `<button class="${jm === j ? 'on' : ''}" data-act="set-join" data-j="${j}">${JOIN[j]}</button>`).join('')}</div>
+            <div class="small muted">${joinHint(jm)}</div></div></div>
+          <div class="card"><div class="card-h"><h3>Regras da campanha</h3></div><div class="card-b"><dl class="kv"><dt>Categorias</dt><dd>${cats.map((id) => esc(catName(id)) + ' (' + rateOf(id) + '%)').join(', ') || '—'}</dd><dt>Desconto do cupom</dt><dd>${c.discount || 0}%</dd><dt>Entrada</dt><dd>${JOIN[jm]}</dd>${prefixOf(c) ? '<dt>Prefixo do cupom</dt><dd><code>' + esc(prefixOf(c)) + '</code> · ex.: <code>' + esc(prefixOf(c)) + '-BRUNA</code></dd>' : ''}<dt>Hashtag</dt><dd>${esc(c.hashtag || '—')}</dd>${c.kit ? '<dt>Produto enviado</dt><dd>' + esc(c.kit) + '</dd>' : ''}${c.prize ? '<dt>Prêmio top 3</dt><dd>' + esc(c.prize) + '</dd>' : ''}<dt>Compliance</dt><dd>#publi obrigatório. Medicamentos fora.</dd></dl>
             <div class="divider" style="margin:14px 0"></div><b class="small">Briefing</b><p class="small muted" style="margin-top:6px">${esc(c.brief || '')}</p></div></div>
         </div>
       </div></div>`;

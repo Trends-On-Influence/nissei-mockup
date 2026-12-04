@@ -61,6 +61,34 @@
   const camps = () => Array.isArray(S().campaigns) ? S().campaigns : [];
   const joined = () => Array.isArray(S().joined) ? S().joined : [];
   const isJoined = (id) => joined().indexOf(id) >= 0;
+  // modo de entrada: 'auto' | 'aprovacao' | 'convite' (c.open é legado)
+  const joinMode = (c) => (c && (c.join === 'auto' || c.join === 'aprovacao' || c.join === 'convite')) ? c.join : (c && c.open === false ? 'convite' : 'auto');
+  const JOIN_LBL = { auto: ['Entrada direta', 'leaf'], aprovacao: ['Com aprovação', 'sun'], convite: ['Só convidados', 'violet'] };
+  const joinTag = (c) => { const t = JOIN_LBL[joinMode(c)]; return '<span class="tag ' + t[1] + '">' + t[0] + '</span>'; };
+  const noAccent = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const couponCodes = () => { S().campCoupons = S().campCoupons || {}; return S().campCoupons; };
+  const campCoupon = (id) => couponCodes()[id] || '';
+  const ensureCoupon = (c) => {
+    if (!c) return '';
+    const m = S().me || {}; const first = noAccent(m.first || String(m.name || 'CRIADOR').split(' ')[0]).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const pre = noAccent(c.prefix || c.id || 'NISSEI').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!couponCodes()[c.id]) couponCodes()[c.id] = pre + '-' + first;
+    return couponCodes()[c.id];
+  };
+  const joinReqs = () => { S().joinReq = S().joinReq || {}; return S().joinReq; };
+  const myPosts = () => { if (!Array.isArray(S().myPosts)) S().myPosts = []; return S().myPosts; };
+  const invoices = () => { S().invoices = S().invoices || {}; return S().invoices; };
+  const isMei = () => !/^Pessoa f/i.test(String((S().me && S().me.payType) || ''));
+  const clearDecision = (c) => {
+    const id = App.myCreator && App.myCreator() ? App.myCreator().id : null; if (!id) return;
+    if (S().partDecisions && S().partDecisions[c.id]) delete S().partDecisions[c.id][id];
+    if (S().partRemoved && S().partRemoved[c.id]) delete S().partRemoved[c.id][id];
+  };
+  const enterCampaign = (c) => {
+    clearDecision(c);
+    if (!isJoined(c.id)) { S().joined = joined().concat([c.id]); c.participants = (Number(c.participants) || 0) + 1; }
+    return ensureCoupon(c);
+  };
   const ordersList = () => Array.isArray(S().orders) ? S().orders : [];
   const ob = () => { S().onboarding = S().onboarding || {}; return S().onboarding; };
   const academy = () => { S().academy = S().academy || {}; return S().academy; };
@@ -69,10 +97,11 @@
   const marStmt = () => statuses().find((x) => /^Mar/.test(x.m)) || null;
   const marInfo = (mo) => {
     const st = marStmt(); const status = st && st.status ? st.status : 'em apuração';
-    const closed = status === 'paga' || status === 'acumulada';
+    const wait = status === 'aguardando NF';
+    const closed = status === 'paga' || status === 'acumulada' || wait;
     const dm = st && /\d{1,2}\/\d{2}/.exec(String(st.paid || '')); const when = dm ? dm[0] : '10/04';
     const comm = closed ? (Number(st.comm) || 0) + (Number(st.bonus) || 0) : mo.comm;
-    return { st, status, closed, paid: status === 'paga', acc: status === 'acumulada', when, comm };
+    return { st, status, closed, wait, paid: status === 'paga', acc: status === 'acumulada', when, comm };
   };
   const challenges = () => Array.isArray(S().challenges) ? S().challenges : [
     { id: 'ch-def1', title: 'Semana do protetor solar', desc: '3 vídeos na semana = +R$ 50 em produtos', reward: '+R$ 50 em produtos', winners: 0, joined: 0, ends: '', active: true },
@@ -131,7 +160,7 @@
       if (!ok.checked) { ok.closest('.check').classList.add('err'); bad = true; } else ok.closest('.check').classList.remove('err');
       if (bad) { toast('Confirme o endereço, a data e o aceite das regras', 'alert'); return; }
       S().me.address = addr.value.trim(); S().me.cep = cep.value.trim();
-      if (!isJoined(c.id)) { S().joined = joined().concat([c.id]); c.participants = (Number(c.participants) || 0) + 1; }
+      enterCampaign(c);
       S().deliveries = Array.isArray(S().deliveries) ? S().deliveries : [];
       const me = S().me; const due = isoToDm(dt.value);
       if (!S().deliveries.some((d) => d.mine && d.campaign === c.id)) {
@@ -150,7 +179,7 @@
     const rate = c.type === 'permuta' ? 'Produto sem custo' : 'Comissão até ' + (maxRate(c) + bonus()) + '%';
     return `<article class="card c-card" data-go="/app/campanhas/${esc(c.id)}">
       <div class="thumb ${toneOf(c)}">${icon(c.type === 'permuta' ? 'gift' : 'megaphone', 34)}</div>
-      <div class="bd"><div class="row-between" style="flex-wrap:wrap;gap:6px">${typeTag(c)}${j ? '<span class="tag leaf">' + icon('check', 12) + ' Você participa</span>' : ended ? '<span class="tag">Encerrada</span>' : draft ? '<span class="tag">Em breve</span>' : c.open === false ? '<span class="tag violet">' + icon('lock', 12) + ' Por convite</span>' : '<span class="tag leaf">Aberta</span>'}</div>
+      <div class="bd"><div class="row-between" style="flex-wrap:wrap;gap:6px">${typeTag(c)}${j ? '<span class="tag leaf">' + icon('check', 12) + ' Você participa</span>' : ended ? '<span class="tag">Encerrada</span>' : draft ? '<span class="tag">Em breve</span>' : joinTag(c)}</div>
       <h4>${esc(c.title)}</h4>
       <div class="small muted">${esc(c.period)} · ${esc(c.hashtag || '')}</div>
       <div class="ft"><span>${rate}</span><span>${Number(c.discount) || 0}% para o cliente</span></div></div></article>`;
@@ -159,7 +188,8 @@
   // ------------------------------------------------------------ início
   route('/app', Object.assign({ title: 'Início' }, C), () => {
     const me = S().me; const lv = level(lifetime()); const mo = month(); const comp = completion(me); const mi = marInfo(mo);
-    const o = ob(); const open = camps().filter((c) => c.status === 'ativa' && c.open !== false);
+    const o = ob(); const open = camps().filter((c) => c.status === 'ativa' && joinMode(c) !== 'convite');
+    const nCamp = joined().filter((id) => campCoupon(id)).length; const nPosts = myPosts().length; const nPostsOk = myPosts().filter((x) => x.status === 'validado').length;
     const pos = myPos(); const posUf = myPos(me.uf);
     const miss = [[me.name, 'nome'], [me.email, 'e-mail'], [me.phone, 'telefone'], [me.doc, 'CPF'], [me.city, 'cidade'], [me.niches && me.niches.length, 'nichos'], [me.ig || me.tiktok, 'rede social'], [me.pix, 'chave Pix'], [me.payType, 'modalidade de pagamento'], [me.address, 'endereço para envio de kits']].filter((x) => !x[0]).map((x) => x[1]);
     const steps = [
@@ -173,14 +203,14 @@
     on('ob-post', () => { ob().firstPost = true; save(); render(); toast('Ótimo! A Nissei confere o post pela hashtag e pela marcação.', 'video'); });
     return `<div class="page">
       <section class="welcome">
-        <div style="position:relative;z-index:1"><h1>Olá, ${esc(me.first || me.name)}!</h1><p>${mi.paid ? 'A comissão de março foi paga em ' + mi.when + '. Cada pedido feito com o seu cupom vira comissão.' : mi.acc ? 'A comissão de março ficou acumulada para abril. Cada pedido feito com o seu cupom vira comissão.' : 'Março está em apuração. Cada pedido feito com o seu cupom vira comissão.'}</p>
-          <div class="meta"><div><b>${brl(mi.comm)}</b><span>${mi.paid ? 'comissão de março, paga em ' + mi.when : mi.acc ? 'comissão de março, acumulada' : 'comissão estimada em março'}</span></div><div><b>${lv.name}</b><span>${lv.next ? 'faltam ' + brl0(lv.toNext) + ' para ' + lv.next : 'nível máximo'}</span></div><div><b>${pos ? '#' + pos : '-'}</b><span>no ranking do Brasil</span></div></div></div>
+        <div style="position:relative;z-index:1"><h1>Olá, ${esc(me.first || me.name)}!</h1><p>${mi.paid ? 'A comissão de março foi paga em ' + mi.when + '. Cada pedido feito com o seu cupom vira comissão.' : mi.wait ? 'Comissão de março aprovada, aguardando aprovação da nota fiscal. O pagamento sai logo depois.' : mi.acc ? 'A comissão de março ficou acumulada para abril. Cada pedido feito com o seu cupom vira comissão.' : 'Março está em apuração. Cada pedido feito com o seu cupom vira comissão.'}</p>
+          <div class="meta"><div><b>${brl(mi.comm)}</b><span>${mi.paid ? 'comissão de março, paga em ' + mi.when : mi.wait ? 'comissão de março, aguardando NF' : mi.acc ? 'comissão de março, acumulada' : 'comissão estimada em março'}</span></div><div><b>${lv.name}</b><span>${lv.next ? 'faltam ' + brl0(lv.toNext) + ' para ' + lv.next : 'nível máximo'}</span></div><div><b>${pos ? '#' + pos : '-'}</b><span>no ranking do Brasil</span></div></div></div>
         <button class="btn btn-leaf" data-go="/app/campanhas" style="position:relative;z-index:1">${icon('megaphone', 16)} Ver campanhas</button>
       </section>
       <div class="kpis" style="margin-top:20px">
         ${kpi('Vendas pelo cupom', brl0(mo.sales), 'em março, sem cancelados', 'cart')}
         ${kpi('Pedidos', fmt(mo.n), mo.canc ? mo.canc + ' cancelado' + (mo.canc > 1 ? 's' : '') : 'nenhum cancelado', 'package')}
-        ${mi.closed ? kpi(mi.paid ? 'Comissão paga' : 'Comissão acumulada', brl(mi.comm), mi.paid ? 'paga em ' + mi.when + ' via Pix' : 'acumulada para abril', 'wallet') : kpi('Comissão estimada', brl(mo.comm), brl(mo.ok) + ' liberada · ' + brl(mo.pend) + ' no prazo de devolução', 'wallet')}
+        ${mi.closed ? kpi(mi.paid ? 'Comissão paga' : mi.wait ? 'Aguardando nota fiscal' : 'Comissão acumulada', brl(mi.comm), mi.paid ? 'paga em ' + mi.when + ' via Pix' : mi.wait ? 'aprovada, falta aprovar a nota' : 'acumulada para abril', 'wallet') : kpi('Comissão estimada', brl(mo.comm), brl(mo.ok) + ' liberada · ' + brl(mo.pend) + ' no prazo de devolução', 'wallet')}
         ${kpi('Posição no ranking', pos ? '#' + pos : '-', posUf ? '#' + posUf + ' em ' + esc(VC.UF[me.uf] ? VC.UF[me.uf].n : me.uf) : '', 'trophy')}
       </div>
       <div class="cols">
@@ -193,8 +223,9 @@
             ${open.length ? '<div class="content-grid">' + open.slice(0, 3).map(campCard).join('') + '</div>' : '<div class="card empty">' + icon('megaphone', 28) + '<p>Nenhuma campanha aberta agora. Avisamos você por WhatsApp quando abrir.</p></div>'}</div>
         </div>
         <div class="stack">
-          <div class="card card-pad" data-tour="cr-coupon"><b class="row">${icon('tag', 17)} Seu cupom</b><p class="small muted" style="margin:6px 0 12px">Dá ${myDiscount()}% de desconto ao seu seguidor e gera comissão para você.</p>
+          <div class="card card-pad" data-tour="cr-coupon"><b class="row">${icon('tag', 17)} Seu cupom permanente</b><p class="small muted" style="margin:6px 0 12px">Vale fora das campanhas e gera comissão para você.${nCamp ? ' Você também tem <b>' + nCamp + '</b> cupom' + (nCamp > 1 ? 's' : '') + ' de campanha.' : ''}</p>
             <div class="coupon">${esc(me.coupon)}</div>
+            <div class="small muted" style="margin-top:10px">${icon('video', 13)} ${nPosts} conteúdo${nPosts === 1 ? '' : 's'} registrado${nPosts === 1 ? '' : 's'} nas campanhas${nPostsOk ? ' · ' + nPostsOk + ' validado' + (nPostsOk > 1 ? 's' : '') : ''}</div>
             <div class="row" style="margin-top:14px;flex-wrap:wrap"><button class="btn btn-primary btn-sm" data-act="copy-coupon">${icon('copy', 15)} Copiar cupom</button><button class="btn btn-ghost btn-sm" data-go="/app/cupom">Kit de divulgação</button></div></div>
           <div class="card card-pad"><div class="row-between"><b class="row">${icon('award', 17)} Nível ${lv.name}</b>${lv.bonus ? '<span class="tag sun">+' + lv.bonus + ' p.p.</span>' : '<span class="tag">sem bônus</span>'}</div>
             <div class="progress sun" style="margin:12px 0 8px"><i style="width:${lv.pct}%"></i></div>
@@ -206,46 +237,89 @@
 
   // ------------------------------------------------------------ campanhas (lista)
   route('/app/campanhas', Object.assign({ title: 'Campanhas' }, C), (p, q) => {
-    const f = q.f || ''; const term = (q.q || '').trim().toLowerCase();
+    const f = ['comissao', 'permuta', 'ambos', 'abertas', 'minhas'].includes(q.f) ? q.f : ''; const term = (q.q || '').trim().toLowerCase();
     const filters = [['', 'Todas'], ['comissao', 'Comissão'], ['permuta', 'Permuta'], ['ambos', 'Comissão + produto'], ['abertas', 'Abertas'], ['minhas', 'Minhas']];
     const url = (v) => '/app/campanhas?' + (v ? 'f=' + v : '') + (v && term ? '&' : '') + (term ? 'q=' + encodeURIComponent(q.q) : '');
     const list = camps().filter((c) => c.status !== 'rascunho').filter((c) => {
       if (term && (c.title + ' ' + (c.brief || '') + ' ' + (c.hashtag || '') + ' ' + (c.products || []).join(' ')).toLowerCase().indexOf(term) < 0) return false;
-      if (f === 'abertas') return c.status === 'ativa' && c.open !== false;
+      if (f === 'abertas') return c.status === 'ativa' && joinMode(c) !== 'convite';
       if (f === 'minhas') return isJoined(c.id);
       if (f) return c.type === f;
       return true;
     }).sort((a, b) => (a.status === 'ativa' ? 0 : 1) - (b.status === 'ativa' ? 0 : 1));
     return `<div class="page">${pageH('Campanhas', 'Escolha a campanha, entre e divulgue com o seu cupom. Em campanhas de comissão, você escolhe o produto e a Nissei não precisa aprovar nada.')}
-      <div class="chips" style="margin-bottom:${term ? 10 : 18}px">${filters.map(([v, l]) => `<span class="chip ${f === v ? 'on' : ''}" data-go="${url(v)}">${l}</span>`).join('')}</div>
-      ${term ? `<div class="small muted" style="margin-bottom:16px">Resultados para “${esc(q.q)}” · <a class="link" data-go="${f ? '/app/campanhas?f=' + f : '/app/campanhas'}">limpar busca</a></div>` : ''}
+      <div class="chips" style="margin-bottom:${term ? 10 : 18}px">${filters.map(([v, l]) => `<span class="chip ${f === v ? 'on' : ''}" data-go="${esc(url(v))}">${l}</span>`).join('')}</div>
+      ${term ? `<div class="small muted" style="margin-bottom:16px">Resultados para “${esc(q.q)}” · <a class="link" data-go="${f ? '/app/campanhas?f=' + esc(f) : '/app/campanhas'}">limpar busca</a></div>` : ''}
       ${list.length ? '<div class="content-grid">' + list.map(campCard).join('') + '</div>' : '<div class="card empty">' + icon('megaphone', 28) + '<p>Nenhuma campanha encontrada com esse filtro.</p><button class="btn btn-soft btn-sm" style="margin-top:10px" data-go="/app/campanhas">Ver todas</button></div>'}</div>`;
   });
+
+  // ------------------------------------------------------------ conteúdos registrados
+  const POST_ST = { registrado: ['Registrado', 'sun'], validado: ['Validado', 'leaf'], recusado: ['Recusado', 'coral'] };
+  const postsCard = (c, posts) => {
+    const safe = (u) => /^https?:\/\//i.test(u || '');
+    const rows = posts.map((x) => { const t = POST_ST[x.status] || POST_ST.registrado; return `<tr><td>${esc(x.net)}</td><td>${esc(x.format)}</td><td>${esc(x.date)}</td><td><span class="tag ${t[1]}">${t[0]}</span>${x.status === 'recusado' && x.note ? '<div class="small" style="color:var(--coral);margin-top:3px">' + esc(x.note) + '</div>' : ''}</td><td>${safe(x.url) ? '<a class="link" href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">Abrir</a>' : '-'}</td></tr>`; }).join('');
+    return `<div class="card"><div class="card-h"><h3>${icon('video', 17)} Meus conteúdos nesta campanha</h3><span class="small muted">${posts.length} registrado${posts.length === 1 ? '' : 's'}</span></div>
+      ${posts.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>Rede</th><th>Formato</th><th>Data</th><th>Status</th><th>Link</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="card-b muted small">Você ainda não registrou nenhum link nesta campanha.</div>'}
+      <div class="card-b stack"><div class="notice">${icon('info', 18)}<div class="small">A Nissei acompanha seus conteúdos. Posts sem #publi são sinalizados e podem ser recusados.</div></div>
+        <b>Adicionar link</b>
+        <div class="field"><label>Link do conteúdo</label><input class="input" id="cp-url" placeholder="https://www.instagram.com/reel/..." inputmode="url"></div>
+        <div class="grid2"><div class="field"><label>Rede</label><select class="input" id="cp-net"><option>Instagram</option><option>TikTok</option><option>YouTube</option></select></div>
+        <div class="field"><label>Formato</label><select class="input" id="cp-fmt"><option>Reels</option><option>Stories</option><option>Vídeo</option><option>Post</option></select></div></div>
+        <div><button class="btn btn-primary btn-sm" data-act="add-post">${icon('link', 14)} Adicionar link</button></div></div></div>`;
+  };
 
   // ------------------------------------------------------------ campanha (detalhe)
   route('/app/campanhas/:id', Object.assign({ title: 'Campanha' }, C), (p) => {
     const c = App.campaign(p.id);
     if (!c) return `<div class="page">${pageH('Campanha não encontrada', 'Ela pode ter sido removida.', '<button class="btn btn-primary" data-go="/app/campanhas">Ver campanhas</button>')}</div>`;
     const me = S().me; const j = isJoined(c.id); const b = bonus();
-    const ended = c.status === 'encerrada'; const draft = c.status === 'rascunho'; const invite = c.open === false;
+    const ended = c.status === 'encerrada'; const draft = c.status === 'rascunho'; const mode = joinMode(c); const invite = mode === 'convite'; const aprov = mode === 'aprovacao';
+    if (j && !ended && !draft) ensureCoupon(c);
+    const req = joinReqs()[c.id] || ''; const myCode = campCoupon(c.id);
+    const posts = myPosts().filter((x) => x.campaign === c.id);
     const cats = (c.cats || []).filter((id) => (S().categories || []).some((x) => x.id === id));
     const prods = (c.products || []).map((name, i) => { const cat = cats.length ? cats[i % cats.length] : null; const pr = price(name); return { name, cat, pr, comm: cat ? pr * (rateOf(cat) + b) / 100 : 0 }; });
     bindInvite();
     on('join', () => {
-      if (isJoined(c.id) || ended || draft) return;
-      S().joined = joined().concat([c.id]); c.participants = (Number(c.participants) || 0) + 1;
-      App.notify({ icon: 'megaphone', tone: 'teal', title: 'Você entrou em ' + c.title, text: 'Cupom e briefing enviados no WhatsApp', go: '/app/campanhas/' + c.id });
-      save(); render(); toast('Você entrou! O cupom ' + me.coupon + ' e o briefing também foram para o seu WhatsApp.', 'whatsapp');
+      if (isJoined(c.id) || ended || draft || joinMode(c) !== 'auto') return;
+      const code = enterCampaign(c);
+      App.notify({ icon: 'megaphone', tone: 'teal', title: 'Você entrou em ' + c.title, text: 'Cupom ' + code + ' e briefing enviados no WhatsApp', go: '/app/campanhas/' + c.id });
+      save(); render(); toast('Você entrou! Seu cupom ' + code + ' foi criado e enviado no WhatsApp, junto com o briefing.', 'whatsapp');
     });
-    on('leave', () => { S().joined = joined().filter((x) => x !== c.id); c.participants = Math.max(0, (Number(c.participants) || 0) - 1); save(); render(); toast('Você saiu da campanha. Pode entrar de novo quando quiser.', 'info'); });
+    on('req-join', () => {
+      if (isJoined(c.id) || ended || draft || joinMode(c) !== 'aprovacao' || joinReqs()[c.id] === 'pendente') return;
+      clearDecision(c); joinReqs()[c.id] = 'pendente'; save(); render();
+      toast('Pedido enviado. A Nissei responde em até 48 h e avisamos você por WhatsApp.', 'clock');
+    });
+    on('sim-approve', () => {
+      if (isJoined(c.id) || joinReqs()[c.id] !== 'pendente') return;
+      joinReqs()[c.id] = 'aprovado'; const code = enterCampaign(c);
+      App.notify({ icon: 'checkCircle', tone: 'leaf', title: 'Participação aprovada: ' + c.title, text: 'Seu cupom ' + code + ' já está ativo', go: '/app/campanhas/' + c.id });
+      save(); render(); toast('Aprovado pela Nissei. Seu cupom ' + code + ' foi criado e enviado no WhatsApp.', 'whatsapp');
+    });
+    on('req-again', () => { delete joinReqs()[c.id]; save(); render(); });
+    on('leave', () => { S().joined = joined().filter((x) => x !== c.id); c.participants = Math.max(0, (Number(c.participants) || 0) - 1); delete joinReqs()[c.id]; save(); render(); toast('Você saiu da campanha. Pode entrar de novo quando quiser.', 'info'); });
     on('copy-coupon', () => copy(me.coupon, 'Cupom ' + me.coupon + ' copiado'));
+    on('copy-camp-coupon', () => copy(myCode, 'Cupom ' + myCode + ' copiado'));
+    on('add-post', () => {
+      const u = document.getElementById('cp-url'); const nt = document.getElementById('cp-net'); const fm = document.getElementById('cp-fmt');
+      const url = u ? u.value.trim() : '';
+      let ok = /^https?:\/\/[^\s/$.?#][^\s]*\.[^\s]{2,}$/i.test(url);
+      if (ok) { try { const pr = new URL(url).protocol; ok = pr === 'http:' || pr === 'https:'; } catch (e) { ok = false; } }
+      if (!ok) { if (u) u.classList.add('err'); toast('Cole um link válido, começando com http:// ou https://', 'alert'); return; }
+      myPosts().push({ id: 'p' + Date.now().toString(36), campaign: c.id, url, net: nt ? nt.value : 'Instagram', format: fm ? fm.value : 'Reels', date: '13/03', status: 'registrado' });
+      save(); render(); toast('Link registrado. A Nissei confere o conteúdo em breve.', 'link');
+    });
     on('copy-tag', () => copy(c.hashtag || '', 'Hashtag copiada'));
     const cta = ended ? '<button class="btn btn-ghost btn-block" disabled>Campanha encerrada</button>'
       : draft ? '<button class="btn btn-ghost btn-block" disabled>Abre em breve</button>'
-      : j ? '<span class="tag leaf" style="align-self:flex-start">' + icon('checkCircle', 13) + ' Você participa</span>'
+      : j ? '<span class="tag leaf" style="align-self:flex-start">' + icon('checkCircle', 13) + ' Você participa</span>' + (req === 'aprovado' ? '<span class="small muted">Participação aprovada pela Nissei.</span>' : '')
       : invite ? `<button class="btn btn-primary btn-block" data-act="invite" data-id="${esc(c.id)}" data-tour="cr-campaign-join">${icon('gift', 16)} Aceitar convite</button>`
+      : aprov && req === 'pendente' ? `<div class="notice" data-tour="cr-campaign-join">${icon('clock', 18)}<div><b>Aguardando aprovação da Nissei</b><div class="small" style="margin-top:4px">Seu pedido foi enviado. A equipe analisa o seu perfil e responde em até 48 h. Quando aprovar, o seu cupom desta campanha é criado e você recebe o aviso no WhatsApp.</div><div style="margin-top:8px"><button class="link small" data-act="sim-approve">Simular aprovação da Nissei (demonstração)</button></div></div></div>`
+      : aprov && req === 'recusado' ? `<div class="notice coral" data-tour="cr-campaign-join">${icon('alert', 18)}<div><b>Pedido não aprovado desta vez</b><div class="small" style="margin-top:4px">A Nissei prioriza perfis alinhados ao tema da campanha. Você pode participar das campanhas de entrada direta e pedir de novo depois.</div><div style="margin-top:8px"><button class="btn btn-ghost btn-sm" data-act="req-again">Pedir novamente</button></div></div></div>`
+      : aprov ? `<button class="btn btn-primary btn-block" data-act="req-join" data-tour="cr-campaign-join">${icon('userCheck', 16)} Solicitar participação</button><div class="small muted">A Nissei analisa o seu perfil antes de liberar o cupom desta campanha.</div>`
       : `<button class="btn btn-primary btn-block" data-act="join" data-tour="cr-campaign-join">${icon('check', 16)} Participar</button>`;
-    return `<div class="page">${pageH(esc(c.title), esc(c.period) + (c.ends ? ' · termina em ' + esc(c.ends) : ''), typeTag(c), '<a data-go="/app/campanhas">Campanhas</a>' + icon('right', 12))}
+    return `<div class="page">${pageH(esc(c.title), esc(c.period) + (c.ends ? ' · termina em ' + esc(c.ends) : ''), '<div class="row" style="gap:6px;flex-wrap:wrap">' + typeTag(c) + joinTag(c) + '</div>','<a data-go="/app/campanhas">Campanhas</a>' + icon('right', 12))}
       ${invite && !j && !ended ? `<div class="notice" style="margin-bottom:18px;background:var(--violet-100);color:#4a3aa6">${icon('gift', 20)}<div><b>Você foi convidada.</b> Esta campanha é só por convite. Confirme o endereço e escolha a data de entrega para receber o kit.</div></div>` : ''}
       <div class="cols">
         <div class="stack">
@@ -259,6 +333,7 @@
             <div class="table-wrap"><table class="t"><thead><tr><th>Produto</th><th>Categoria</th><th>Preço</th><th>${c.type === 'permuta' ? 'Entrega' : 'Comissão por venda'}</th></tr></thead><tbody>
             ${prods.map((x) => `<tr><td><b>${esc(x.name)}</b></td><td>${x.cat ? esc(catName(x.cat)) : '-'}</td><td class="money">${brl(x.pr)}</td><td class="money">${c.type === 'permuta' ? '<span class="tag violet">Kit sem custo</span>' : '<b>' + brl(x.comm) + '</b>'}</td></tr>`).join('')}
             </tbody></table></div><div class="card-b small muted">Valores de comissão são estimativas por unidade. Você pode divulgar qualquer produto das categorias elegíveis.</div></div>` : ''}
+          ${j ? postsCard(c, posts) : ''}
           <div class="card"><div class="card-h"><h3>${icon('shield', 17)} Regras da campanha</h3></div><div class="card-b"><ul class="rules">
             <li>Sinalize toda publicação com <b>#publi</b> e deixe o cupom visível.</li>
             <li><b>Medicamentos ficam fora do programa.</b> Não cite nem indique remédios, nem prometa resultados de saúde.</li>
@@ -269,7 +344,7 @@
           <div class="card card-pad stack-sm">
             <div class="kv" style="grid-template-columns:120px 1fr"><dt>Desconto</dt><dd>${Number(c.discount) || 0}% para o seu seguidor</dd><dt>Hashtag</dt><dd>${esc(c.hashtag || '-')} <button class="link small" data-act="copy-tag">copiar</button></dd><dt>Período</dt><dd>${esc(c.period)}</dd><dt>Participantes</dt><dd>${fmt(Number(c.participants) || 0)}</dd><dt>Seu ganho</dt><dd>${c.type === 'permuta' ? 'Kit sem custo' : 'até ' + (maxRate(c) + b) + '% por venda'}</dd></div>
             ${cta}
-            ${j ? `<div class="notice leaf">${icon('tag', 18)}<div>Seu cupom nesta campanha: <b>${esc(me.coupon)}</b><div style="margin-top:8px"><button class="btn btn-soft btn-sm" data-act="copy-coupon">${icon('copy', 14)} Copiar</button></div></div></div>
+            ${j ? `<div class="notice leaf">${icon('tag', 18)}<div>Seu cupom nesta campanha: <b>${esc(myCode || me.coupon)}</b><div class="small muted" style="margin-top:4px">O cupom permanente ${esc(me.coupon)} continua valendo fora da campanha.</div><div style="margin-top:8px"><button class="btn btn-soft btn-sm" data-act="copy-camp-coupon">${icon('copy', 14)} Copiar</button></div></div></div>
               ${c.type !== 'comissao' ? '<button class="btn btn-ghost btn-sm" data-go="/app/entregas">' + icon('video', 15) + ' Ver minhas entregas</button>' : ''}
               ${!ended && !invite ? '<button class="link small" data-act="leave" style="align-self:flex-start">Sair da campanha</button>' : ''}` : ''}
           </div>
@@ -294,7 +369,8 @@
 
   route('/app/cupom', Object.assign({ title: 'Meu cupom' }, C), () => {
     const me = S().me; const d = myDiscount();
-    const myCamps = camps().filter((c) => isJoined(c.id));
+    const myCampsAll = camps().filter((c) => isJoined(c.id));
+    const myCamps = myCampsAll.filter((c) => c.status !== 'encerrada');
     const tags = myCamps.map((c) => c.hashtag).filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).slice(0, 2).join(' ');
     const caps = [
       'Minha rotina de cuidados com produtos que eu uso de verdade.\nUse o cupom ' + me.coupon + ' e ganhe ' + d + '% de desconto na Nissei.\n#publi ' + tags,
@@ -303,6 +379,9 @@
     ];
     const arts = [['teal', 'Stories: use meu cupom'], ['sun', 'Feed: ' + d + '% de desconto'], ['coral', 'Reels: capa com cupom'], ['leaf', 'TikTok: fim de vídeo']];
     on('copy-coupon', () => copy(me.coupon, 'Cupom ' + me.coupon + ' copiado'));
+    on('copy-code', (el) => copy(el.dataset.text, 'Cupom ' + el.dataset.text + ' copiado'));
+    const myRows = myCamps.map((c) => ({ c, code: campCoupon(c.id) || ensureCoupon(c) }));
+    const endedRows = myCampsAll.filter((c) => c.status === 'encerrada' && campCoupon(c.id)).map((c) => ({ c, code: campCoupon(c.id) }));
     on('copy-cap', (el) => copy(el.dataset.text, 'Legenda copiada'));
     on('dl-art', (el) => toast('Arte "' + el.dataset.name + '" baixada em alta resolução (no sistema real, com o seu cupom já aplicado).', 'download'));
     on('deep-soon', () => toast('O link parametrizado entra na Fase 3. Por enquanto, divulgue o cupom.', 'info'));
@@ -316,6 +395,13 @@
             <div class="row" style="justify-content:center;margin-top:16px;flex-wrap:wrap"><button class="btn btn-primary" data-act="copy-coupon">${icon('copy', 16)} Copiar cupom</button>
               <button class="btn btn-ghost" disabled title="Fase 3">${icon('link', 16)} Link parametrizado ${App.phase(3)}</button></div>
             <p class="small muted" style="margin-top:10px">O link com o cupom já aplicado entra na Fase 3. <button class="link" data-act="deep-soon">Saiba mais</button></p></div>
+          <div class="card"><div class="card-h"><h3>${icon('tag', 17)} Meus cupons</h3><span class="small muted">${1 + myRows.length} ativo${myRows.length ? 's' : ''}</span></div>
+            <div class="table-wrap"><table class="t"><thead><tr><th>Cupom</th><th>Onde vale</th><th>Desconto</th><th>Período</th><th></th></tr></thead><tbody>
+            <tr><td><b class="money">${esc(me.coupon)}</b></td><td class="small">Cupom permanente: vale fora das campanhas</td><td>${d}%</td><td class="small">sempre ativo</td><td><button class="btn btn-soft btn-sm" data-act="copy-code" data-text="${esc(me.coupon)}">${icon('copy', 14)} Copiar</button></td></tr>
+            ${myRows.map(({ c, code }) => `<tr><td><b class="money">${esc(code)}</b></td><td class="small">${esc(c.title)}</td><td>${Number(c.discount) || 0}%</td><td class="small">${esc(c.period)}</td><td><button class="btn btn-soft btn-sm" data-act="copy-code" data-text="${esc(code)}">${icon('copy', 14)} Copiar</button></td></tr>`).join('')}
+            ${endedRows.map(({ c, code }) => `<tr style="opacity:.6"><td><b class="money">${esc(code)}</b></td><td class="small">${esc(c.title)}</td><td>${Number(c.discount) || 0}%</td><td class="small">${esc(c.period)}</td><td><span class="tag">Encerrada</span></td></tr>`).join('')}
+            </tbody></table></div>
+            ${myRows.length ? '' : '<div class="card-b small muted">Entre em uma campanha para ganhar um cupom exclusivo dela.</div>'}</div>
           <div class="card"><div class="card-h"><h3>${icon('copy', 17)} Kit de divulgação</h3></div><div class="card-b stack">
             <div class="cr-art-grid">${arts.map(([t, l]) => `<div><div class="cr-art ${t}"><b>${esc(l)}</b><span class="cp">${esc(me.coupon)}</span></div><button class="btn btn-ghost btn-sm btn-block" style="margin-top:8px" data-act="dl-art" data-name="${esc(l)}">${icon('download', 14)} Baixar arte</button></div>`).join('')}</div>
             <div class="stack-sm"><b>Legendas prontas</b>${caps.map((t, i) => `<div class="cr-cap"><p>${esc(t)}</p><button class="btn btn-soft btn-sm" data-act="copy-cap" data-text="${esc(t)}">${icon('copy', 14)} Copiar</button></div>`).join('')}</div>
@@ -337,24 +423,60 @@
   // ------------------------------------------------------------ vendas e comissões
   route('/app/vendas', Object.assign({ title: 'Vendas e comissões' }, C), (p, q) => {
     const me = S().me; const b = bonus(); const mo = month(); const lv = level(lifetime()); const mi = marInfo(mo);
-    const st = q.st || '';
-    const rows = ordersList().filter((o) => !st || o.st === st);
+    const st = ['pendente', 'aprovada', 'cancelada'].includes(q.st) ? q.st : '';
+    const campIds = ordersList().map((o) => o.campaign || '-').filter((v, i, a) => a.indexOf(v) === i);
+    const cfRaw = q.camp === 'fora' ? '-' : q.camp;
+    const cf = campIds.includes(cfRaw) ? cfRaw : '';
+    const rows = ordersList().filter((o) => (!st || o.st === st) && (!cf || (o.campaign || '-') === cf));
+    const urlV = (s2, c2) => '/app/vendas' + (s2 || c2 ? '?' + [s2 ? 'st=' + s2 : '', c2 ? 'camp=' + encodeURIComponent(c2) : ''].filter(Boolean).join('&') : '');
+    const campLbl = (id) => { if (id === '-') return 'Fora de campanha'; const k = App.campaign(id); return k ? k.title : id; };
     const sample = ordersList().find((o) => o.st !== 'cancelada');
     const rows2 = statuses().map((s) => s.status === 'em apuração' ? Object.assign({}, s, { orders: mo.n, sales: mo.sales, comm: mo.comm }) : s);
     const cur = rows2.find((s) => s.status === 'em apuração');
     const stTag = (s) => s === 'aprovada' ? '<span class="tag leaf">Aprovada</span>' : s === 'cancelada' ? '<span class="tag coral">Cancelada</span>' : '<span class="tag sun">' + icon('clock', 12) + ' Pendente</span>';
     on('edit-pix', () => go('/app/perfil?tab=recebimento'));
+    const fiscal = statuses().map((s) => { const m = s.m; const closing = /^Mar/.test(m); const cur2 = closing ? marInfo(mo) : null; const val = closing ? cur2.comm : (Number(s.comm) || 0) + (Number(s.bonus) || 0); const rec = invoices()[m] || { status: closing ? 'pendente' : 'dispensada' }; return { m, val, rec, closing }; });
+    on('nf-open', (el) => {
+      const f = fiscal.find((x) => x.m === el.dataset.m); if (!f) return;
+      if (f.closing && !mi.closed) { toast('A nota de março só pode ser enviada depois do fechamento (01/04).', 'info'); return; }
+      modal(modalH('Enviar nota fiscal', esc(f.m)) + `<div class="modal-b stack">
+        <div class="field"><label>Arquivo da nota (PDF ou XML)</label><input class="input" type="file" id="nf-file" accept=".pdf,.xml,application/pdf,text/xml"></div>
+        <div class="grid2"><div class="field"><label>Número da nota</label><input class="input" id="nf-num" inputmode="numeric" placeholder="Ex.: 1042"></div>
+        <div class="field"><label>Valor (R$)</label><input class="input" id="nf-val" value="${esc(f.val.toFixed(2).replace('.', ','))}"></div></div>
+        <div class="notice">${icon('info', 18)}<div class="small">Emita no CNPJ do MEI ou da empresa, com a descrição do serviço: <b>divulgação de produtos Nissei (marketing de influência)</b>. O valor deve ser o da comissão do mês. O pagamento acontece só depois da aprovação da nota.</div></div></div>
+        <div class="modal-f"><button class="btn btn-ghost" data-act="close-modal">Cancelar</button><button class="btn btn-primary" data-act="nf-send" data-m="${esc(f.m)}">${icon('upload', 15)} Enviar nota</button></div>`);
+    });
+    on('nf-send', (el) => {
+      if (/^Mar/.test(el.dataset.m) && !mi.closed) return;
+      const fi = document.getElementById('nf-file'); const nu = document.getElementById('nf-num'); const va = document.getElementById('nf-val');
+      const file = fi && fi.files && fi.files[0]; let bad = false;
+      if (!file) { if (fi) fi.classList.add('err'); bad = true; } else fi.classList.remove('err');
+      if (!nu || !nu.value.trim()) { if (nu) nu.classList.add('err'); bad = true; } else nu.classList.remove('err');
+      if (bad) { toast('Escolha o arquivo e informe o número da nota', 'alert'); return; }
+      invoices()[el.dataset.m] = { status: 'enviada', file: file.name, number: nu.value.trim(), value: va ? va.value.trim() : '' };
+      App.notify({ icon: 'file', tone: 'teal', title: 'Nota fiscal enviada: ' + el.dataset.m, text: 'A Nissei analisa e libera o pagamento', go: '/app/vendas' });
+      save(); closeModal(); render(); toast('Nota fiscal enviada. A Nissei confere e libera o pagamento.', 'upload');
+    });
+    const INV_ST = { pendente: ['Pendente', 'sun'], enviada: ['Enviada, em análise', 'teal'], aprovada: ['Aprovada', 'leaf'], recusada: ['Recusada', 'coral'], dispensada: ['Dispensada', ''] };
+    const fiscalCard = `<div class="card"><div class="card-h"><h3>${icon('file', 17)} Documento fiscal</h3></div><div class="card-b stack">
+      ${fiscal.map((f) => { const r = f.rec; const t = INV_ST[r.status] || INV_ST.pendente;
+        if (!isMei()) return `<div class="row-between" style="flex-wrap:wrap;gap:8px"><div><b>${esc(f.m)}</b><div class="small muted">RPA emitido pela Nissei, nada a enviar.</div></div><span class="tag leaf">${icon('checkCircle', 12)} Sem pendência</span></div>`;
+        if (f.closing && !mi.closed) return `<div class="row-between" style="flex-wrap:wrap;gap:8px"><div><b>${esc(f.m)}</b> <span class="tag">Aguardando fechamento (01/04)</span><div class="small muted">A nota fica disponível para envio depois do fechamento do mês.</div></div></div>`;
+        return `<div class="row-between" style="flex-wrap:wrap;gap:8px"><div><b>${esc(f.m)}</b> <span class="tag ${t[1]}">${t[0]}</span><div class="small muted">Comissão do mês: ${brl(f.val)}${r.file ? ' · arquivo ' + esc(r.file) : ''}${r.note ? ' · ' + esc(r.note) : ''}</div></div>${r.status === 'pendente' || r.status === 'recusada' ? '<button class="btn btn-primary btn-sm" data-act="nf-open" data-m="' + esc(f.m) + '">' + icon('upload', 14) + ' Enviar nota fiscal</button>' : ''}</div>`; }).join('')}
+      ${isMei() ? `<div class="notice">${icon('info', 18)}<div class="small"><b>Como emitir:</b> use o CNPJ do seu MEI ou da empresa, descreva o serviço como divulgação de produtos Nissei e informe o valor da comissão do mês. A Nissei só paga depois de aprovar a nota.</div></div>` : ''}
+      <div class="small muted">${isMei() ? 'Prefere receber como pessoa física, com RPA emitido pela Nissei? Mude a modalidade em' : 'Tem MEI e prefere emitir nota fiscal? Troque a modalidade para MEI em'} <a class="link" data-go="/app/perfil?tab=recebimento">Perfil, Recebimento</a>.</div></div></div>`;
     on('export-ext', () => toast('Extrato de março enviado para o seu e-mail em PDF.', 'mail'));
     return `<div class="page">${pageH('Vendas e comissões', 'Tudo que o seu cupom vendeu, calculado a partir dos pedidos do e-commerce da Nissei.', '<button class="btn btn-ghost" data-act="export-ext">' + icon('download', 16) + ' Extrato em PDF</button>')}
       <div class="card card-pad" data-tour="cr-earnings" style="margin-bottom:18px;background:linear-gradient(120deg,var(--teal-900),var(--teal));color:#fff;border:0">
-        <div class="row-between" style="flex-wrap:wrap;gap:16px"><div><div class="small" style="color:#cfe0f3">Março/2027 · ${mi.paid ? 'paga em ' + esc(mi.when) : mi.acc ? 'acumulada para abril' : 'em apuração'}</div><div style="font-size:34px;font-weight:800;margin:4px 0" class="money">${brl(mi.comm)}</div><div class="small" style="color:#cfe0f3">${mi.paid ? 'comissão paga em ' + esc(mi.when) + ' via Pix' : mi.acc ? 'comissão acumulada para o próximo pagamento' : 'comissão estimada · pagamento previsto ' + esc(cur && cur.paid ? String(cur.paid).replace(/^previsto\s*/, '') : '10/04') + ' via Pix'}</div></div>
+        <div class="row-between" style="flex-wrap:wrap;gap:16px"><div><div class="small" style="color:#cfe0f3">Março/2027 · ${mi.paid ? 'paga em ' + esc(mi.when) : mi.wait ? 'aguardando nota fiscal' : mi.acc ? 'acumulada para abril' : 'em apuração'}</div><div style="font-size:34px;font-weight:800;margin:4px 0" class="money">${brl(mi.comm)}</div><div class="small" style="color:#cfe0f3">${mi.paid ? 'comissão paga em ' + esc(mi.when) + ' via Pix' : mi.wait ? 'Comissão aprovada, aguardando aprovação da nota fiscal' : mi.acc ? 'comissão acumulada para o próximo pagamento' : 'comissão estimada · pagamento previsto ' + esc(cur && cur.paid ? String(cur.paid).replace(/^previsto\s*/, '') : '10/04') + ' via Pix'}</div></div>
           <div class="row" style="gap:26px;flex-wrap:wrap"><div><b style="font-size:20px" class="money">${brl0(mo.sales)}</b><div class="small" style="color:#cfe0f3">vendas pelo cupom</div></div><div><b style="font-size:20px">${fmt(mo.n)}</b><div class="small" style="color:#cfe0f3">pedidos válidos</div></div><div><b style="font-size:20px" class="money">${brl(mo.ok)}</b><div class="small" style="color:#cfe0f3">já liberada</div></div><div><b style="font-size:20px" class="money">${brl(mo.pend)}</b><div class="small" style="color:#cfe0f3">no prazo de devolução</div></div></div></div></div>
       <div class="cols">
         <div class="stack">
           <div class="card" data-tour="cr-statement"><div class="card-h"><h3>${icon('list', 17)} Extrato de pedidos</h3>
-            <div class="chips">${[['', 'Todos'], ['pendente', 'Pendentes'], ['aprovada', 'Aprovadas'], ['cancelada', 'Canceladas']].map(([v, l]) => `<span class="chip ${st === v ? 'on' : ''}" data-go="/app/vendas${v ? '?st=' + v : ''}">${l}</span>`).join('')}</div></div>
-            ${rows.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>Pedido</th><th>Data</th><th>Categoria</th><th>Valor</th><th>Taxa</th><th>Comissão</th><th>Status</th></tr></thead><tbody>
-            ${rows.map((o) => `<tr><td><b>${esc(o.id)}</b></td><td>${esc(o.date)}</td><td>${esc(catName(o.cat))}</td><td class="money">${brl(o.value)}</td><td>${o.st === 'cancelada' ? '-' : (rateOf(o.cat) + b) + '%'}</td><td class="money"><b>${brl(commOf(o, b))}</b></td><td>${stTag(o.st)}${o.st === 'pendente' ? '<div class="small muted">libera em ' + plus7(o.date) + '</div>' : ''}</td></tr>`).join('')}
+            <div class="chips">${[['', 'Todos'], ['pendente', 'Pendentes'], ['aprovada', 'Aprovadas'], ['cancelada', 'Canceladas']].map(([v, l]) => `<span class="chip ${st === v ? 'on' : ''}" data-go="${esc(urlV(v, cf))}">${l}</span>`).join('')}</div></div>
+            <div class="card-b" style="padding-bottom:0"><div class="small muted" style="margin-bottom:6px">Campanha</div><div class="chips">${[''].concat(campIds).map((v) => `<span class="chip ${cf === v ? 'on' : ''}" data-go="${esc(urlV(st, v))}">${v ? esc(campLbl(v)) : 'Todas'}</span>`).join('')}</div></div>
+            ${rows.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>Pedido</th><th>Data</th><th>Campanha</th><th>Cupom</th><th>Categoria</th><th>Valor</th><th>Taxa</th><th>Comissão</th><th>Status</th></tr></thead><tbody>
+            ${rows.map((o) => `<tr><td><b>${esc(o.id)}</b></td><td>${esc(o.date)}</td><td class="small">${o.campaign ? esc(campLbl(o.campaign)) : '<span class="muted">Fora de campanha</span>'}</td><td class="small money">${esc(o.coupon || '-')}</td><td>${esc(catName(o.cat))}</td><td class="money">${brl(o.value)}</td><td>${o.st === 'cancelada' ? '-' : (rateOf(o.cat) + b) + '%'}</td><td class="money"><b>${brl(commOf(o, b))}</b></td><td>${stTag(o.st)}${o.st === 'pendente' ? '<div class="small muted">libera em ' + plus7(o.date) + '</div>' : ''}</td></tr>`).join('')}
             </tbody></table></div>` : '<div class="empty">' + icon('cart', 28) + '<p>Nenhum pedido com esse filtro.</p></div>'}
             <div class="card-b small muted">Pedido pendente aguarda o prazo de devolução de 7 dias. Cancelado ou devolvido não gera comissão.</div></div>
           <div class="card"><div class="card-h"><h3>${icon('calendar', 17)} Histórico mensal</h3></div>
@@ -363,6 +485,7 @@
             </tbody></table></div></div>
         </div>
         <div class="stack">
+          ${fiscalCard}
           <div class="card card-pad"><b class="row">${icon('percent', 17)} Como a comissão é calculada</b>
             <p class="small muted" style="margin:8px 0 12px">Valor do pedido x (taxa da categoria + bônus do seu nível ${esc(lv.name)}${b ? ', +' + b + ' p.p.' : ''}).</p>
             ${sample ? `<div class="notice">${icon('info', 18)}<div class="small">Exemplo, pedido ${esc(sample.id)}: ${brl(sample.value)} em ${esc(catName(sample.cat))}<br>${brl(sample.value)} x (${rateOf(sample.cat)}% + ${b} p.p.) = <b>${brl(commOf(sample, b))}</b></div></div>` : ''}
