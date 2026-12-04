@@ -15,7 +15,7 @@
     st.textContent = `
     .pub-hero { display: grid; grid-template-columns: 1.1fr .9fr; gap: 48px; align-items: center; padding: 64px 0 72px; }
     .pub-hero h1 { font-family: var(--display); font-weight: 800; font-size: 50px; line-height: 1.06; letter-spacing: -.025em; margin: 18px 0; color: var(--teal-900); }
-    .pub-hero h1 em { font-style: normal; color: var(--teal); background: linear-gradient(transparent 62%, #ffd30080 62%); }
+    .pub-hero h1 em { font-style: normal; color: var(--teal); background: linear-gradient(transparent 62%, #ffd20080 62%); }
     .pub-hero .lead { font-size: 18px; color: var(--ink-2); max-width: 540px; }
     .pub-hero .ctas { display: flex; gap: 12px; margin-top: 28px; flex-wrap: wrap; }
     .pub-hero .trust { display: flex; gap: 18px; margin-top: 24px; color: var(--muted); font-size: 13px; font-weight: 600; flex-wrap: wrap; }
@@ -73,7 +73,7 @@
     document.head.appendChild(st);
   }
 
-  const brand = () => '<div class="brand-mark"><span class="bm-ico">N</span><div><b>Nissei <em>Creators</em></b></div></div>';
+  const brand = () => '<div class="brand-mark"><img class="bm-logo" src="assets/logo-nissei.png?v=2" alt="Nissei · mais que farmácia"><div><b class="bm-prog">Creators</b><span>Programa de afiliados</span></div></div>';
   const cats = () => App.S.categories || VC.CATEGORIES;
 
   const pubNav = () => `

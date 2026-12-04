@@ -176,7 +176,7 @@
     const inRev = s.deliveries.filter((d) => d.stage === 'Em revisão').length;
     on('nudge', () => toast('Lembrete com vídeo e roteiro enviado por WhatsApp para ≈ ' + fmt(fun[3][1] - fun[4][1]) + ' criadores com 1ª venda e baixa recorrência', 'whatsapp'));
 
-    return `<div class="page">${opBanner('os valores em R$ são consolidados do programa (todos os tipos de criador); contagens, funil e rankings mostram só afiliados')}${pageH('Olá, Daniel', 'Programa Nissei Creators em março/2027, cerca de 6 semanas após o lançamento na convenção.', '<button class="btn btn-ghost" data-go="/admin/relatorios?tab=exec">' + icon('download', 15) + ' Resumo para a convenção</button><button class="btn btn-primary" data-go="/admin/cadastros">' + icon('userCheck', 15) + ' Triagem' + (pendQ.length ? ' (' + fmt(estimate(pendQ)) + ')' : '') + '</button>')}
+    return `<div class="page">${opBanner('os valores em R$ são consolidados do programa (todos os tipos de criador); contagens, funil e rankings mostram só afiliados')}${pageH('Olá, Daniel', 'Programa Nissei Creators em março/2027, cerca de 6 semanas após o lançamento na convenção.', '<button class="btn btn-ghost" data-go="/admin/relatorios?tab=exec">' + icon('download', 15) + ' Resumo para a convenção</button><button class="btn btn-primary" data-go="/admin/cadastros">' + icon('userCheck', 15) + ' Abrir triagem</button>')}
       <div class="kpis">
         ${kpi('Criadores cadastrados', fmt(estimate(all)), '+' + fmt(estimate(pendQ)) + ' aguardando triagem', 'users')}
         ${kpi('Criadores ativos', fmt(estimate(act)), pct(estimate(act), estimate(all)) + '% da base', 'userCheck')}
@@ -332,7 +332,7 @@
     const showM = (v) => view === 'vendas' ? brl0(v) : fmt(v);
     const perUf = {}; Object.keys(VC.UF).forEach((u) => { perUf[u] = metric(forMap.filter((c) => c.uf === u)); });
     const maxUf = Math.max(1, ...Object.values(perUf));
-    const shade = (v) => { const t = v / maxUf; if (!v) return ['#eef2f1', '#9aaba7']; if (t > .6) return ['#1d3f66', '#fff']; if (t > .3) return ['#315c8e', '#fff']; return ['#8fb2da', '#12304f']; };
+    const shade = (v) => { const t = v / maxUf; if (!v) return ['#eef2f1', '#9aaba7']; if (t > .6) return ['#1d3f66', '#fff']; if (t > .3) return ['#005b8f', '#fff']; return ['#8fb2da', '#12304f']; };
     const sorted = list.slice().sort((a, b) => q.sort === 'followers' ? b.followers - a.followers : q.sort === 'name' ? a.name.localeCompare(b.name) : q.sort === 'eng' ? b.engagement - a.engagement : (b.sales || 0) - (a.sales || 0));
     const lim = Math.max(30, +q.n || 30); const shown = sorted.slice(0, lim);
     const setQ = (patch) => { sel.clear(); go('/admin/criadores' + qs(Object.assign({}, q, patch))); };

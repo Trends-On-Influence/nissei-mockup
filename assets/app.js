@@ -48,7 +48,7 @@
   const initials = (name) => name.replace(/^@/, '').split(/[ .]/).filter(Boolean).map((w) => w[0].toUpperCase()).slice(0, 2).join('');
   const brl = (n) => 'R$ ' + Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const brl0 = (n) => 'R$ ' + Math.round(n || 0).toLocaleString('pt-BR');
-  const PALETTE = ['#315c8e', '#1f7a8c', '#c2850c', '#6d5bd0', '#d9584f', '#2f8f5b', '#244a75', '#8a5a9e'];
+  const PALETTE = ['#005b8f', '#1f7a8c', '#c2850c', '#6d5bd0', '#d9584f', '#2f8f5b', '#04496f', '#8a5a9e'];
   const colorOf = (name) => { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PALETTE[h % PALETTE.length]; };
   const avatar = (name, size) => '<span class="avatar ' + (size || '') + '" style="background:' + colorOf(name) + '">' + esc(initials(name)) + '</span>';
   const phase = (f) => f ? '<span class="phase f' + f + '" title="Fase ' + f + ' do roadmap">F' + f + '</span>' : '';
@@ -164,7 +164,7 @@
     return `<a href="#${path}" class="${active ? 'on' : ''}" data-go="${path}">${icon(ic)}<span>${label}</span>${extra || phase(f)}</a>`;
   };
 
-  const brand = (sub) => `<div class="brand-mark"><span class="bm-ico">N</span><div><b>Nissei <em>Creators</em></b>${sub ? '<span>' + sub + '</span>' : ''}</div></div>`;
+  const brand = (sub) => `<div class="brand-mark"><img class="bm-logo" src="assets/logo-nissei.png?v=2" alt="Nissei · mais que farmácia"><div><b class="bm-prog">Creators</b>${sub ? '<span>' + sub + '</span>' : ''}</div></div>`;
 
   const creatorShell = (cur, body) => {
     const lv = level(S.me.lifetime);

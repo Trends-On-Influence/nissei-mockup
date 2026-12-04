@@ -20,7 +20,7 @@
     .cr-art{aspect-ratio:9/12;border-radius:14px;padding:14px;display:flex;flex-direction:column;justify-content:space-between;color:#fff;position:relative;overflow:hidden}
     .cr-art b{font-size:18px;line-height:1.15}
     .cr-art .cp{background:rgba(255,255,255,.95);color:var(--teal-900);border-radius:8px;padding:5px 9px;font-weight:900;letter-spacing:.06em;font-size:13px;align-self:flex-start}
-    .cr-art.teal{background:linear-gradient(150deg,#244a75,#3f73ad)}
+    .cr-art.teal{background:linear-gradient(150deg,#04496f,#0b6fa8)}
     .cr-art.sun{background:linear-gradient(150deg,#e39528,#f3c46b)}
     .cr-art.coral{background:linear-gradient(150deg,#cf4f47,#ee8a73)}
     .cr-art.leaf{background:linear-gradient(150deg,#1f8f43,#5cbf6d)}
@@ -36,7 +36,7 @@
     .cr-stages i{flex:1;height:6px;border-radius:99px;background:var(--line)}
     .cr-stages i.on{background:var(--leaf)}
     .cr-stages i.cur{background:var(--sun)}
-    .cr-player{aspect-ratio:16/9;border-radius:14px;background:linear-gradient(135deg,#13253b,#315c8e);display:grid;place-items:center;color:#fff;position:relative}
+    .cr-player{aspect-ratio:16/9;border-radius:14px;background:linear-gradient(135deg,#022a43,#005b8f);display:grid;place-items:center;color:#fff;position:relative}
     .cr-player .pl{width:64px;height:64px;border-radius:50%;background:rgba(255,255,255,.2);display:grid;place-items:center}
     .cr-lvl{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:9px 12px;border-radius:10px;border:1px solid var(--line);font-size:13.5px}
     .cr-lvl.on{background:var(--leaf-50);border-color:#bfe3c9}
@@ -289,7 +289,7 @@
       } else { h = (h * 1103515245 + 12345) >>> 0; on_ = (h >> 16) % 2 === 0; }
       if (on_) cells.push('<rect x="' + x + '" y="' + y + '" width="1" height="1"/>');
     }
-    return '<svg viewBox="0 0 ' + n + ' ' + n + '" width="150" height="150" shape-rendering="crispEdges" fill="#13253b" role="img" aria-label="QR code do cupom">' + cells.join('') + '</svg>';
+    return '<svg viewBox="0 0 ' + n + ' ' + n + '" width="150" height="150" shape-rendering="crispEdges" fill="#022a43" role="img" aria-label="QR code do cupom">' + cells.join('') + '</svg>';
   };
 
   route('/app/cupom', Object.assign({ title: 'Meu cupom' }, C), () => {
