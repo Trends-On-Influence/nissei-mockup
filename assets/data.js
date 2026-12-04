@@ -116,7 +116,7 @@
   // Conteúdos captados (hashtag / marcação), com vendas pelo cupom
   const POSTS = [
     { who: 'Larissa Kowalski', handle: '@lari.kowalski', net: 'TikTok', type: 'Vídeo', campaign: 'k1', views: 182000, likes: 14200, comments: 611, sales: 3120, sentiment: [78, 17, 5], tone: 'blue' },
-    { who: 'Bruna Takeda', handle: '@bruna.takeda', net: 'Instagram', type: 'Reels', campaign: 'k1', views: 41200, likes: 3880, comments: 214, sales: 1460, sentiment: [82, 14, 4], tone: 'sun' },
+    { who: 'Bruna Takeda', handle: '@bruna.takeda', net: 'Instagram', type: 'Reels', campaign: 'k1', views: 41200, likes: 3880, comments: 214, sales: 980, sentiment: [82, 14, 4], tone: 'sun' },
     { who: 'Mariana Nakamura', handle: '@mari.nakamura', net: 'Instagram', type: 'Carrossel', campaign: 'k2', views: 22800, likes: 2130, comments: 167, sales: 980, sentiment: [74, 21, 5], tone: 'coral' },
     { who: 'Thiago Yamada', handle: '@thi.yamada', net: 'TikTok', type: 'Vídeo', campaign: 'k1', views: 67400, likes: 5310, comments: 298, sales: 1210, sentiment: [69, 24, 7], tone: 'teal' },
     { who: 'Camila Souza', handle: '@camis.souza', net: 'Instagram', type: 'Reels', campaign: 'k3', views: 12900, likes: 1420, comments: 88, sales: 410, sentiment: [85, 12, 3], tone: 'violet' },

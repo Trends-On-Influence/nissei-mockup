@@ -271,6 +271,10 @@
         });
         toast(su.step === 0 ? 'Escolha como você quer entrar para continuar' : 'Revise os campos destacados para continuar', 'alert'); return;
       }
+      if (su.step === 2 && Number(digits(d.followers)) < 1000) {
+        const el = document.querySelector('[name="followers"]'); if (el) el.classList.add('err');
+        toast('O programa começa em 1.000 seguidores. Informe o número atual do seu perfil principal.', 'alert'); return;
+      }
       if (su.step < STEPS.length - 1) { su.step++; save(); render(); return; }
       su.done = true; save(); go('/cadastro/enviado');
     });

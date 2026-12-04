@@ -68,7 +68,8 @@
   const STAGE_DAYS = [0.6, 2.4, 5.1, 1.8, 0.9, 0]; // tempo médio (dias) por etapa do kanban
   const PUBLISHED = 'Publicado';
   const ORIG_PRIZES = VC.PRIZES.map((p) => ({ pos: p.pos, title: p.title, icon: p.icon }));
-  const PRIZE_VALUE = [750, 500, 200]; // custo em R$ de cada prêmio do top 3
+  const FEB_PRIZES = ORIG_PRIZES.map((p) => p.title); // prêmios de fevereiro: foto fixa, não muda com a edição
+  const PRIZE_VALUE =[750, 500, 200]; // custo em R$ de cada prêmio do top 3
   const SEED_WA = [
     { at: 'Hoje 09:10', who: 'Karina Szymanski', tpl: 'lembrete_prazo', text: 'Oi, Karina! Seu TikTok de unboxing vence em 18/03. Precisa de ajuda? É só responder aqui.' },
     { at: 'Hoje 08:30', who: 'Helena Costa', tpl: 'revisao_solicitada', text: 'Helena, revisamos o Reels: pode regravar o trecho do cupom? Os detalhes estão no briefing.' },
@@ -99,7 +100,7 @@
       { id: 'd1', title: 'Semana do protetor solar', desc: 'Publique 3 vídeos na semana com o seu cupom e ganhe +R$ 50 em produtos.', reward: 50, winners: 24, joined: 112, ends: '21/03', active: true },
       { id: 'd2', title: 'Primeira venda em 7 dias', desc: 'Quem fizer a 1ª venda em até 7 dias da aprovação ganha um kit de amostras.', reward: 20, winners: 60, joined: 340, ends: 'sempre ativo', active: true },
     ];
-    s.exec = Object.assign({ fee: 9900, margin: 30, reg: 5000 }, s.exec || {});
+    s.exec = Object.assign({ fee: 0, margin: 30, reg: 5000 }, s.exec || {});
     s.integr = Object.assign({ instagram: true, tiktok: true }, s.integr || {});
     s.rules = Object.assign({ publi: true, whatsappOptin: true }, s.rules || {});
     s.access = arr(s.access).length ? s.access : [
@@ -206,7 +207,7 @@
     on('cl-apply', () => {
       let n = 0; s.orders.forEach((o) => { if (o.st === 'pendente') { o.st = 'aprovada'; n++; } });
       cl.applied = true; cl.approvedOrders = n; const T2 = buildModel(true).T;
-      s.ecomLog.unshift({ at: stamp(), who: 'Fechamento de março', what: 'Cancelamentos e devoluções descontados: ' + brl0(T2.gross - T2.net) + ' · ' + n + ' pedidos saíram do prazo de devolução' });
+      s.ecomLog.unshift({ at: stamp(), who: 'Fechamento de março', what: 'Cancelamentos e devoluções descontados: ' + brl0(T2.gross - T2.net) + ' · ' + n + ' pedidos de março estavam fora do prazo de devolução em 01/04 (simulação)' });
       save(); render(); toast('Descontamos ' + brl0(T2.gross - T2.net) + ' de cancelamentos e devoluções', 'check');
     });
     on('cl-hold', (el) => { cl.hold[el.dataset.id] = el.dataset.v === '1'; save(); render(); toast(el.dataset.v === '1' ? 'Pagamento retido para análise do time' : 'Comissão liberada para pagamento', el.dataset.v === '1' ? 'lock' : 'checkCircle'); });
@@ -253,8 +254,8 @@
 
     // ---- painel do passo atual
     const stepInfo = [
-      ['Importar vendas', 'cart', 'Buscamos na API do e-commerce todos os pedidos feitos com cupom de criador em março.', 'cl-import', 'Importar vendas do e-commerce', 'refresh'],
-      ['Descontar cancelamentos', 'x', 'Pedidos cancelados e devolvidos saem da base. Pedidos que passaram dos 7 dias de devolução ficam aprovados.', 'cl-apply', 'Descontar cancelamentos e devoluções', 'check'],
+      ['Importar vendas', 'cart', 'Em 01/04, buscamos na API do e-commerce todos os pedidos de março feitos com cupom de criador (de 01/03 a 31/03).', 'cl-import', 'Importar vendas do e-commerce', 'refresh'],
+      ['Descontar cancelamentos', 'x', 'Pedidos cancelados e devolvidos saem da base. Em 01/04, todos os pedidos de março (o último é de 31/03) já passaram dos 7 dias de devolução, então os pendentes ficam aprovados.', 'cl-apply', 'Descontar cancelamentos e devoluções', 'check'],
       ['Revisar por criador', 'userCheck', unresolved.length ? 'Há ' + unresolved.length + ' criador(es) com muitos pedidos para o engajamento. Decida entre reter ou liberar cada um na tabela abaixo.' : 'Confira a tabela de comissões por criador. Nenhum alerta pendente.', 'cl-review', 'Concluir revisão', 'check'],
       ['Aprovar o lote', 'shield', 'Ao aprovar, o lote de pagamentos fica travado para o financeiro: ' + fmt(T.payCount) + ' pagamentos, total de ' + brl(T.payable) + '.', 'cl-approve', 'Aprovar lote de pagamentos', 'checkCircle'],
       ['Pagar ou exportar', 'wallet', 'Gere o pagamento por Pix pelo banco ou exporte o arquivo CSV para o financeiro da Nissei processar.', null, '', ''],
@@ -263,7 +264,7 @@
     let panel;
     if (cur === -1) {
       const me = M.rows.find((r) => r.c.me);
-      panel = `<div class="notice leaf">${icon('checkCircle', 20)}<div><b>Fechamento de março concluído.</b> ${fmt(T.payCount)} criadores pagos (${brl(T.payable)}) por ${cl.method === 'pix' ? 'Pix' : 'arquivo do financeiro'}. ${me && me.pay ? 'O extrato da Bruna já mostra ' + brl(me.total) + ' como paga.' : ''}${T.carryCount ? ' ' + fmt(T.carryCount) + ' criadores abaixo de ' + brl0(MIN_PAY) + ' acumulam para abril (' + brl(T.carry) + ').' : ''}</div></div>
+      panel = `<div class="notice leaf">${icon('checkCircle', 20)}<div><b>Simulação do fechamento de março concluída.</b> ${fmt(T.payCount)} criadores pagos (${brl(T.payable)}) por ${cl.method === 'pix' ? 'Pix' : 'arquivo do financeiro'}. ${me && me.pay ? 'O extrato da Bruna já mostra ' + brl(me.total) + ' como paga.' : ''}${T.carryCount ? ' ' + fmt(T.carryCount) + ' criadores abaixo de ' + brl0(MIN_PAY) + ' acumulam para abril (' + brl(T.carry) + ').' : ''}</div></div>
         <div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" data-go="/app/vendas">${icon('eye', 14)} Ver extrato da criadora</button><button class="btn btn-ghost btn-sm" data-act="cl-reset">${icon('refresh', 14)} Reiniciar fechamento (demonstração)</button></div>`;
     } else if (cur < 4) {
       const x = stepInfo[cur]; const blocked = cur === 2 && unresolved.length;
@@ -299,7 +300,7 @@
 
     return `<div class="page">${pageH('Vendas e comissões', 'Fechamento de março: as vendas vêm do e-commerce, as taxas por categoria são da Nissei e o pagamento sai em um lote por mês.', '<button class="btn btn-ghost" data-act="meds-why">' + icon('shield', 15) + ' Regra de medicamentos</button>')}
       ${kp}
-      <div class="card" data-tour="ad-closing" style="margin-bottom:18px"><div class="card-h"><h3>${icon('calendar', 17)} Fechamento do mês: março/2027</h3>${cl.paid ? '<span class="tag leaf">Concluído</span>' : '<span class="tag sun">Em andamento</span>'}</div><div class="card-b">${stepper}${panel}</div></div>
+      <div class="card" data-tour="ad-closing" style="margin-bottom:18px"><div class="card-h"><h3>${icon('calendar', 17)} Fechamento de março/2027 (simulação de 01/04)</h3>${cl.paid ? '<span class="tag leaf">Simulação concluída</span>' : '<span class="tag sun">Simulação</span>'}</div><div class="card-b"><div class="notice sun" style="margin-bottom:14px">${icon('info', 18)}<div><b>Simulação:</b> o fechamento real roda em 01/04, depois do prazo de devolução. Hoje (13/03) as vendas de março ainda estão abertas; este passo a passo mostra como o fechamento será feito. O pagamento está previsto para 10/04.</div></div>${stepper}${panel}</div></div>
       <div class="card" style="margin-bottom:18px"><div class="card-h"><h3>${icon('users', 17)} Comissão por criador</h3><span class="small muted">Linhas: amostra da base, com os maiores valores primeiro. Totais e contagens já consideram toda a base. Pagamento mínimo de ${brl0(MIN_PAY)}: abaixo disso a comissão acumula.</span></div>${table}</div>
       <div class="cols" style="margin-bottom:18px">
         <div class="card" data-tour="ad-rates"><div class="card-h"><h3>${icon('percent', 17)} Regras de comissão por categoria ${App.phase(2)}</h3><button class="btn btn-ghost btn-sm" data-act="rates-reset">${icon('refresh', 14)} Restaurar padrão</button></div>
@@ -345,7 +346,7 @@
     on('dv-reject', (el) => {
       const d = find(el.dataset.id); const t = document.getElementById('dv-reason'); if (!d || !t) return;
       if (!t.value.trim()) { t.classList.add('err'); return; }
-      d.note = t.value.trim(); setStage(d, 'Aguardando conteúdo'); d.rejected = true;
+      d.note = t.value.trim(); d.rev = (d.rev || 0) + 1; setStage(d, 'Aguardando conteúdo'); d.rejected = true;
       addWa(d.who, 'revisao_solicitada', d.who.split(' ')[0] + ', não conseguimos aproveitar este conteúdo: ' + d.note + '. Pode gravar uma nova versão?');
       save(); closeModal(); render(); toast('Conteúdo reprovado. O criador foi avisado no WhatsApp', 'x');
     });
@@ -515,7 +516,7 @@
         <div class="card"><div class="card-h"><h3>${icon('flame', 17)} Desafios relâmpago</h3></div><div class="card-b stack">
           ${s.challenges.map((c) => `<div class="row-between" style="gap:12px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--line-2)"><div style="min-width:0;flex:1"><b>${esc(c.title)}</b> ${c.active ? '<span class="tag leaf">Ativo</span>' : '<span class="tag">Encerrado</span>'}<div class="small muted">${esc(c.desc)}</div><div class="small">${fmt(c.joined)} participando · recompensa de ${brl0(c.reward)} · ${c.ends === 'sempre ativo' ? 'sempre ativo' : 'até ' + esc(c.ends)}</div></div><button class="btn btn-ghost btn-sm" data-act="ch-toggle" data-id="${esc(c.id)}">${c.active ? 'Encerrar' : 'Reativar'}</button></div>`).join('') || '<p class="small muted">Nenhum desafio criado.</p>'}</div></div>
         <div class="card"><div class="card-h"><h3>${icon('clock', 17)} Ganhadores anteriores</h3></div><div class="card-b stack-sm"><b class="small">Fevereiro/2027</b>
-          ${winners.map((n, i) => `<div class="row-between" style="gap:8px"><div class="row" style="gap:8px;min-width:0">${avatar(n, 'sm')}<div style="min-width:0"><b class="small">${i + 1}º ${esc(n)}</b><div class="small muted">${esc((s.prizes[i] || {}).title || '')}</div></div></div>${s.prizeDelivered[i + 1] ? '<span class="tag leaf">Entregue</span>' : '<button class="btn btn-soft btn-sm" data-act="pz-deliver" data-pos="' + (i + 1) + '">Marcar entregue</button>'}</div>`).join('')}</div></div>
+          ${winners.map((n, i) => `<div class="row-between" style="gap:8px"><div class="row" style="gap:8px;min-width:0">${avatar(n, 'sm')}<div style="min-width:0"><b class="small">${i + 1}º ${esc(n)}</b><div class="small muted">${esc(FEB_PRIZES[i] || '')}</div></div></div>${s.prizeDelivered[i + 1] ? '<span class="tag leaf">Entregue</span>' : '<button class="btn btn-soft btn-sm" data-act="pz-deliver" data-pos="' + (i + 1) + '">Marcar entregue</button>'}</div>`).join('')}</div></div>
       </div></div>`;
   });
 
@@ -552,13 +553,13 @@
       body = `<div class="exec" data-tour="ad-exec">
         <div class="card exec-hero"><div><div class="small" style="opacity:.85">Nissei Creators · março/2027 · cenário simulado</div><h2>Quanto custa o programa e quanto ele devolve</h2><p>Custo mensal e anual, receita pelos cupons, retorno sobre o investimento e a projeção de 2027 com ${fmt(+s.exec.reg || 0)} cadastros. A comissão varia com as vendas: só se paga quando o cupom vende.</p></div></div>
         <h3 class="exec-h">1. Quanto custa</h3>
-        <div class="kpis">${kpi('Custo por mês', brl0(F.cost), 'mensalidade + comissões + prêmios', 'wallet')}${kpi('Custo por ano', brl0(F.year), '12 meses no ritmo de março', 'calendar')}${kpi('Parte variável', pct(F.cost - fx.fee, F.cost), 'só paga se o cupom vender', 'percent')}${kpi('Custo a cada R$ 100 vendidos', brl(F.per100), brl(F.perOrder) + ' por pedido', 'tag')}</div>
+        <div class="kpis">${kpi('Custo por mês', brl0(F.cost), (fx.fee ? 'mensalidade + comissões + prêmios' : 'sem a mensalidade da plataforma'), 'wallet')}${kpi('Custo por ano', brl0(F.year), '12 meses no ritmo de março', 'calendar')}${kpi('Parte variável', pct(F.cost - fx.fee, F.cost), 'só paga se o cupom vender', 'percent')}${kpi('Custo a cada R$ 100 vendidos', brl(F.per100), brl(F.perOrder) + ' por pedido', 'tag')}</div>
         <div class="cols" style="margin-bottom:18px"><div class="card"><div class="table-wrap"><table class="t"><thead><tr><th>Item de custo</th><th class="ad-num">Por mês</th><th class="ad-num">Por ano</th></tr></thead><tbody>
-          ${line('Mensalidade da plataforma', fx.fee, 'Valor ilustrativo. Conforme a proposta comercial.')}${line('Comissões dos criadores', F.comm, 'Vendas líquidas de março × taxas por categoria + bônus de nível')}${line('Prêmios do top 3', fx.prizes)}${line('Desafios relâmpago', fx.challenges)}${line('Produtos da permuta', fx.permuta, 'Kits da campanha de marca própria (' + brl0(KIT_COST) + ' por kit)')}
+          ${fx.fee ? line('Mensalidade da plataforma', fx.fee, 'Valor digitado pelo time comercial. Conforme a proposta.') : '<tr><td>Mensalidade da plataforma<div class="small muted">A definir na proposta comercial</div></td><td class="ad-num" colspan="2">a definir na proposta</td></tr>'}${line('Comissões dos criadores', F.comm, 'Vendas líquidas de março × taxas por categoria + bônus de nível')}${line('Prêmios do top 3', fx.prizes)}${line('Desafios relâmpago', fx.challenges)}${line('Produtos da permuta', fx.permuta, 'Kits da campanha de marca própria (' + brl0(KIT_COST) + ' por kit)')}
           <tr><td><b>Total</b></td><td class="ad-num"><b>${brl0(F.cost)}</b></td><td class="ad-num"><b>${brl0(F.year)}</b></td></tr></tbody></table></div></div>
           <div class="card card-pad stack"><b>Premissas editáveis</b><div class="field"><label>Mensalidade da plataforma (R$)</label><input class="input" type="number" min="0" step="100" value="${+s.exec.fee || 0}" data-change="exec-set" data-k="fee"></div><div class="field"><label>Margem bruta sobre as vendas (%)</label><input class="input" type="number" min="0" max="100" step="1" value="${+s.exec.margin || 0}" data-change="exec-set" data-k="margin"><span class="hint">Usada no cálculo do ROI. Dado da Nissei.</span></div><div class="field"><label>Cadastros esperados em 2027</label><input class="input" type="number" min="0" step="500" value="${+s.exec.reg || 0}" data-change="exec-set" data-k="reg"></div></div></div>
         <h3 class="exec-h">2. Quanto retorna</h3>
-        <div class="kpis">${kpi('Receita pelos cupons', brl0(F.revenue), fmt(F.orders) + ' pedidos · ticket de ' + brl0(F.ticket), 'cart')}${kpi('Receita por R$ 1 investido', 'R$ ' + dec(F.roas), 'receita ÷ custo do mês', 'trend')}${kpi('ROI sobre a margem', dec(F.roi) + '%', 'margem de ' + dec(F.margin * 100) + '% sobre as vendas', 'chart')}${kpi('Criadores vendendo', fmt(T.sellers), pct(T.sellers, VC.total) + ' dos ' + fmt(VC.total) + ' cadastros', 'users')}</div>
+        <div class="kpis">${kpi('Receita pelos cupons', brl0(F.revenue), fmt(F.orders) + ' pedidos · ticket de ' + brl0(F.ticket), 'cart')}${kpi('Receita por R$ 1 investido', 'R$ ' + dec(F.roas), 'receita ÷ custo do mês', 'trend')}${kpi('ROI sobre a margem', dec(F.roi) + '%', 'margem de ' + dec(F.margin * 100) + '% sobre as vendas' + (fx.fee ? '' : ', sem a mensalidade da plataforma'), 'chart')}${kpi('Criadores vendendo', fmt(T.sellers), pct(T.sellers, VC.total) + ' dos ' + fmt(VC.total) + ' cadastros', 'users')}</div>
         <h3 class="exec-h">3. Projeção para 2027 com ${fmt(sc[0].reg)} cadastros</h3>
         <div class="card"><div class="table-wrap"><table class="t"><thead><tr><th>Indicador (ano cheio)</th>${sc.map((x) => '<th class="ad-num">' + x.sc.name + '</th>').join('')}</tr></thead><tbody>
           <tr><td>Premissa<div class="small muted">Base de comparação: março, com a mesma taxa média de comissão</div></td>${sc.map((x) => '<td class="ad-num small">' + esc(x.sc.note) + '</td>').join('')}</tr>

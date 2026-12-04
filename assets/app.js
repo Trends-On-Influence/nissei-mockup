@@ -31,7 +31,7 @@
     notifs: [
       { id: 'n1', icon: 'flame', tone: 'sun', title: 'Ranking de março atualizado', text: 'Top 3 do mês ganham jantar, almoço ou kit Nissei', go: '/app/ranking', unread: true },
       { id: 'n2', icon: 'checkCircle', tone: 'leaf', title: 'Comissão de fevereiro paga', text: 'R$ 168,40 via Pix em 10/03', go: '/app/vendas', unread: true },
-      { id: 'n3', icon: 'megaphone', tone: 'teal', title: 'Nova campanha: Mês da Mulher', text: 'Comissão de até 12% + kit para as 40 melhores', go: '/app/campanhas/k2', unread: false },
+      { id: 'n3', icon: 'megaphone', tone: 'teal', title: 'Nova campanha: Mês da Mulher', text: 'Comissão pelo cupom + kit para as 40 melhores', go: '/app/campanhas/k2', unread: false },
     ],
     ecomLog: [],
     signup: null,
@@ -267,7 +267,7 @@
     const y = window.scrollY;
     app.innerHTML = html;
     document.body.classList.toggle('no-phases', !S.phases);
-    document.title = (match.opts.title ? match.opts.title + ' · ' : '') + 'Nissei Creators — Mockup';
+    document.title = (match.opts.title ? match.opts.title + ' · ' : '') + 'Nissei Creators · Mockup';
     afterFns.forEach((f) => f());
     if (samePage) window.scrollTo(0, y); else window.scrollTo(0, 0);
     current = path;

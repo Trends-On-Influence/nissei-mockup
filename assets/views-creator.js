@@ -65,6 +65,19 @@
   const ob = () => { S().onboarding = S().onboarding || {}; return S().onboarding; };
   const academy = () => { S().academy = S().academy || {}; return S().academy; };
   const statuses = () => Array.isArray(S().statements) ? S().statements : [];
+  // situação do fechamento de março, lida do extrato (o admin muda para 'paga' ao pagar)
+  const marStmt = () => statuses().find((x) => /^Mar/.test(x.m)) || null;
+  const marInfo = (mo) => {
+    const st = marStmt(); const status = st && st.status ? st.status : 'em apuração';
+    const closed = status === 'paga' || status === 'acumulada';
+    const dm = st && /\d{1,2}\/\d{2}/.exec(String(st.paid || '')); const when = dm ? dm[0] : '10/04';
+    const comm = closed ? (Number(st.comm) || 0) + (Number(st.bonus) || 0) : mo.comm;
+    return { st, status, closed, paid: status === 'paga', acc: status === 'acumulada', when, comm };
+  };
+  const challenges = () => Array.isArray(S().challenges) ? S().challenges : [
+    { id: 'ch-def1', title: 'Semana do protetor solar', desc: '3 vídeos na semana = +R$ 50 em produtos', reward: '+R$ 50 em produtos', winners: 0, joined: 0, ends: '', active: true },
+    { id: 'ch-def2', title: 'Primeira venda em 7 dias', desc: 'Faça a primeira venda em 7 dias e ganhe o kit de amostras', reward: 'Kit de amostras', winners: 0, joined: 0, ends: '', active: true },
+  ];
 
   // totais do mês em apuração, sempre calculados dos pedidos
   const month = () => {
@@ -145,12 +158,13 @@
 
   // ------------------------------------------------------------ início
   route('/app', Object.assign({ title: 'Início' }, C), () => {
-    const me = S().me; const lv = level(lifetime()); const mo = month(); const comp = completion(me);
+    const me = S().me; const lv = level(lifetime()); const mo = month(); const comp = completion(me); const mi = marInfo(mo);
     const o = ob(); const open = camps().filter((c) => c.status === 'ativa' && c.open !== false);
     const pos = myPos(); const posUf = myPos(me.uf);
+    const miss = [[me.name, 'nome'], [me.email, 'e-mail'], [me.phone, 'telefone'], [me.doc, 'CPF'], [me.city, 'cidade'], [me.niches && me.niches.length, 'nichos'], [me.ig || me.tiktok, 'rede social'], [me.pix, 'chave Pix'], [me.payType, 'modalidade de pagamento'], [me.address, 'endereço para envio de kits']].filter((x) => !x[0]).map((x) => x[1]);
     const steps = [
       { done: !!o.video, ic: 'play', t: 'Assistir ao vídeo de boas-vindas', d: '2 minutos: como o cupom funciona e o que pode divulgar.', btn: '<button class="btn btn-soft btn-sm" data-go="/app/academia">Assistir</button>' },
-      { done: comp >= 100, ic: 'user', t: 'Completar o perfil', d: comp >= 100 ? 'Perfil completo.' : 'Seu perfil está ' + comp + '% completo. Falta o endereço para envio de kits.', btn: '<button class="btn btn-soft btn-sm" data-go="/app/perfil">Completar</button>' },
+      { done: comp >= 100, ic: 'user', t: 'Completar o perfil', d: comp >= 100 ? 'Perfil completo.' : 'Seu perfil está ' + comp + '% completo. ' + (miss.length ? 'Falta: ' + miss.join(', ') + '.' : ''), btn: '<button class="btn btn-soft btn-sm" data-go="/app/perfil">Completar</button>' },
       { done: !!o.firstPost, ic: 'video', t: 'Publicar o primeiro conteúdo com o cupom', d: 'Reels, Stories ou TikTok, com #publi e o cupom visível.', btn: '<button class="btn btn-soft btn-sm" data-act="ob-post">Já publiquei</button>' },
       { done: !!o.firstSale || mo.n > 0, ic: 'cart', t: 'Fazer a primeira venda pelo cupom', d: 'Contamos sozinhos: cada pedido com o seu cupom aparece em Vendas.', btn: '<button class="btn btn-soft btn-sm" data-go="/app/vendas">Ver vendas</button>' },
     ];
@@ -159,14 +173,14 @@
     on('ob-post', () => { ob().firstPost = true; save(); render(); toast('Ótimo! A Nissei confere o post pela hashtag e pela marcação.', 'video'); });
     return `<div class="page">
       <section class="welcome">
-        <div style="position:relative;z-index:1"><h1>Olá, ${esc(me.first || me.name)}!</h1><p>Março está em apuração. Cada pedido feito com o seu cupom vira comissão.</p>
-          <div class="meta"><div><b>${brl(mo.comm)}</b><span>comissão estimada em março</span></div><div><b>${lv.name}</b><span>${lv.next ? 'faltam ' + brl0(lv.toNext) + ' para ' + lv.next : 'nível máximo'}</span></div><div><b>${pos ? '#' + pos : '-'}</b><span>no ranking do Brasil</span></div></div></div>
+        <div style="position:relative;z-index:1"><h1>Olá, ${esc(me.first || me.name)}!</h1><p>${mi.paid ? 'A comissão de março foi paga em ' + mi.when + '. Cada pedido feito com o seu cupom vira comissão.' : mi.acc ? 'A comissão de março ficou acumulada para abril. Cada pedido feito com o seu cupom vira comissão.' : 'Março está em apuração. Cada pedido feito com o seu cupom vira comissão.'}</p>
+          <div class="meta"><div><b>${brl(mi.comm)}</b><span>${mi.paid ? 'comissão de março, paga em ' + mi.when : mi.acc ? 'comissão de março, acumulada' : 'comissão estimada em março'}</span></div><div><b>${lv.name}</b><span>${lv.next ? 'faltam ' + brl0(lv.toNext) + ' para ' + lv.next : 'nível máximo'}</span></div><div><b>${pos ? '#' + pos : '-'}</b><span>no ranking do Brasil</span></div></div></div>
         <button class="btn btn-leaf" data-go="/app/campanhas" style="position:relative;z-index:1">${icon('megaphone', 16)} Ver campanhas</button>
       </section>
       <div class="kpis" style="margin-top:20px">
         ${kpi('Vendas pelo cupom', brl0(mo.sales), 'em março, sem cancelados', 'cart')}
         ${kpi('Pedidos', fmt(mo.n), mo.canc ? mo.canc + ' cancelado' + (mo.canc > 1 ? 's' : '') : 'nenhum cancelado', 'package')}
-        ${kpi('Comissão estimada', brl(mo.comm), brl(mo.ok) + ' liberada · ' + brl(mo.pend) + ' no prazo de devolução', 'wallet')}
+        ${mi.closed ? kpi(mi.paid ? 'Comissão paga' : 'Comissão acumulada', brl(mi.comm), mi.paid ? 'paga em ' + mi.when + ' via Pix' : 'acumulada para abril', 'wallet') : kpi('Comissão estimada', brl(mo.comm), brl(mo.ok) + ' liberada · ' + brl(mo.pend) + ' no prazo de devolução', 'wallet')}
         ${kpi('Posição no ranking', pos ? '#' + pos : '-', posUf ? '#' + posUf + ' em ' + esc(VC.UF[me.uf] ? VC.UF[me.uf].n : me.uf) : '', 'trophy')}
       </div>
       <div class="cols">
@@ -322,7 +336,7 @@
 
   // ------------------------------------------------------------ vendas e comissões
   route('/app/vendas', Object.assign({ title: 'Vendas e comissões' }, C), (p, q) => {
-    const me = S().me; const b = bonus(); const mo = month(); const lv = level(lifetime());
+    const me = S().me; const b = bonus(); const mo = month(); const lv = level(lifetime()); const mi = marInfo(mo);
     const st = q.st || '';
     const rows = ordersList().filter((o) => !st || o.st === st);
     const sample = ordersList().find((o) => o.st !== 'cancelada');
@@ -333,7 +347,7 @@
     on('export-ext', () => toast('Extrato de março enviado para o seu e-mail em PDF.', 'mail'));
     return `<div class="page">${pageH('Vendas e comissões', 'Tudo que o seu cupom vendeu, calculado a partir dos pedidos do e-commerce da Nissei.', '<button class="btn btn-ghost" data-act="export-ext">' + icon('download', 16) + ' Extrato em PDF</button>')}
       <div class="card card-pad" data-tour="cr-earnings" style="margin-bottom:18px;background:linear-gradient(120deg,var(--teal-900),var(--teal));color:#fff;border:0">
-        <div class="row-between" style="flex-wrap:wrap;gap:16px"><div><div class="small" style="color:#cfe0f3">Março/2027 · em apuração</div><div style="font-size:34px;font-weight:800;margin:4px 0" class="money">${brl(mo.comm)}</div><div class="small" style="color:#cfe0f3">comissão estimada · pagamento previsto ${esc(cur && cur.paid ? String(cur.paid).replace(/^previsto\s*/, '') : '10/04')} via Pix</div></div>
+        <div class="row-between" style="flex-wrap:wrap;gap:16px"><div><div class="small" style="color:#cfe0f3">Março/2027 · ${mi.paid ? 'paga em ' + esc(mi.when) : mi.acc ? 'acumulada para abril' : 'em apuração'}</div><div style="font-size:34px;font-weight:800;margin:4px 0" class="money">${brl(mi.comm)}</div><div class="small" style="color:#cfe0f3">${mi.paid ? 'comissão paga em ' + esc(mi.when) + ' via Pix' : mi.acc ? 'comissão acumulada para o próximo pagamento' : 'comissão estimada · pagamento previsto ' + esc(cur && cur.paid ? String(cur.paid).replace(/^previsto\s*/, '') : '10/04') + ' via Pix'}</div></div>
           <div class="row" style="gap:26px;flex-wrap:wrap"><div><b style="font-size:20px" class="money">${brl0(mo.sales)}</b><div class="small" style="color:#cfe0f3">vendas pelo cupom</div></div><div><b style="font-size:20px">${fmt(mo.n)}</b><div class="small" style="color:#cfe0f3">pedidos válidos</div></div><div><b style="font-size:20px" class="money">${brl(mo.ok)}</b><div class="small" style="color:#cfe0f3">já liberada</div></div><div><b style="font-size:20px" class="money">${brl(mo.pend)}</b><div class="small" style="color:#cfe0f3">no prazo de devolução</div></div></div></div></div>
       <div class="cols">
         <div class="stack">
@@ -435,6 +449,12 @@
     const third = list[2]; const gap = me && third && me.pos > 3 ? Math.max(0, third.c.sales - me.c.sales) : 0;
     const tabs = [['', 'Brasil']].concat(Object.keys(VC.UF).map((u) => [u, VC.UF[u].n]));
     const prize = (pos) => pz.find((x) => x.pos === pos);
+    const chs = challenges().filter((x) => x && x.active !== false);
+    const chJ = () => Array.isArray(S().chJoined) ? S().chJoined : [];
+    on('ch-join', (el) => {
+      const id = el.dataset.id; const cur = chJ(); if (cur.indexOf(id) >= 0) return;
+      S().chJoined = cur.concat([id]); save(); render(); toast('Você entrou no desafio. Avisamos por WhatsApp quando houver novidade.', 'checkCircle');
+    });
     return `<div class="page">${pageH('Ranking e prêmios ' + App.phase(2), 'Os três primeiros do mês ganham prêmios. O ranking é por vendas pelo cupom.')}
       <div class="tabs">${tabs.map(([u, l]) => `<button class="${uf === u ? 'on' : ''}" data-go="/app/ranking${u ? '?uf=' + u : ''}">${esc(l)}</button>`).join('')}</div>
       <div class="cols"><div class="stack">
@@ -442,6 +462,8 @@
           ${list.slice(3, 10).map((r) => `<div class="rank-row ${r.me ? 'me' : ''}"><span class="pos">${r.pos}</span><div class="who">${avatar(r.c.name, 'sm')}<div><b>${esc(r.me ? 'Você' : r.c.name)}</b><span class="small muted" style="display:block">${esc(r.c.city)}/${esc(r.c.uf)}</span></div></div><b class="money">${brl0(r.c.sales)}</b></div>`).join('')}
           ${me && me.pos > 10 ? `<div class="small muted" style="text-align:center;padding:6px">···</div><div class="rank-row me"><span class="pos">${me.pos}</span><div class="who">${avatar(me.c.name, 'sm')}<div><b>Você</b><span class="small muted" style="display:block">${esc(me.c.city)}/${esc(me.c.uf)}</span></div></div><b class="money">${brl0(me.c.sales)}</b></div>` : ''}</div>`
         : '<div class="card empty">' + icon('trophy', 28) + '<p>Ainda não há vendas neste ranking.</p></div>'}
+        <div class="card"><div class="card-h"><h3>${icon('target', 17)} Desafios relâmpago</h3><span class="small muted">${chs.length} ativo${chs.length === 1 ? '' : 's'}</span></div><div class="card-b stack-sm">
+          ${chs.length ? chs.map((x) => { const j = chJ().indexOf(x.id) >= 0; return `<div class="row-between" style="gap:12px;flex-wrap:wrap"><div style="min-width:0;flex:1"><b>${esc(x.title)}</b><div class="small muted">${esc(x.desc || '')}${x.reward && !(x.desc || '').includes(x.reward) ? ' · Prêmio: ' + esc(x.reward) : ''}${x.ends ? ' · até ' + esc(x.ends) : ''}</div></div>${j ? '<span class="tag leaf">' + icon('check', 12) + ' Participando</span>' : '<button class="btn btn-soft btn-sm" data-act="ch-join" data-id="' + esc(x.id) + '">Participar</button>'}</div>`; }).join('') : '<p class="small muted">Nenhum desafio ativo agora.</p>'}</div></div>
         <div class="card"><div class="card-h"><h3>${icon('award', 17)} Níveis e bônus</h3><span class="small muted">vendas acumuladas</span></div><div class="card-b stack-sm">
           ${App.LEVELS.map((l) => `<div class="cr-lvl ${l[0] === lv.name ? 'on' : ''}"><b>${esc(l[0])}</b><span class="muted small">${l[1] ? 'a partir de ' + brl0(l[1]) : 'ao entrar'}</span><span class="tag ${l[2] ? 'sun' : ''}">${l[2] ? '+' + l[2] + ' p.p.' : 'sem bônus'}</span></div>`).join('')}
           <p class="small muted" style="margin-top:6px">${lv.next ? 'Você está em ' + esc(lv.name) + '. Faltam <b>' + brl0(lv.toNext) + '</b> para ' + esc(lv.next) + '.' : 'Você chegou ao nível máximo.'}</p></div></div>
@@ -478,7 +500,7 @@
         ${list.map((v) => `<div class="lesson ${ac[v.id] ? 'done' : 'cur'}"><span class="st">${ac[v.id] ? icon('check', 14) : icon('play', 13)}</span><div style="flex:1;min-width:0"><b>${esc(v.title)}</b><div class="small muted">${esc(v.dur)} ${v.must ? '· <span class="tag coral" style="padding:1px 7px">Obrigatória</span>' : ''}</div></div><button class="btn ${ac[v.id] ? 'btn-ghost' : 'btn-primary'} btn-sm" data-act="watch" data-id="${esc(v.id)}">${ac[v.id] ? 'Rever' : icon('play', 13) + ' Assistir'}</button></div>`).join('')}</div>
         <div class="stack">
           <div class="card card-pad"><b>Aulas obrigatórias</b><div class="progress" style="margin:10px 0 6px"><i style="width:${must.length ? mustDone / must.length * 100 : 0}%"></i></div><p class="small muted">${mustDone} de ${must.length} concluídas. ${mustDone === must.length ? 'Tudo certo para receber.' : 'Conclua para liberar o pagamento.'}</p></div>
-          <div class="card card-pad"><b class="row">${icon('calendar', 17)} Próxima live de dúvidas</b><p style="margin:8px 0 2px"><b>Quinta, 19/03, às 19h</b></p><p class="small muted">Com o time Nissei. Traga suas perguntas sobre cupom, comissão e conteúdo.</p>
+          <div class="card card-pad"><b class="row">${icon('calendar', 17)} Próxima live de dúvidas</b><p style="margin:8px 0 2px"><b>Quinta, 18/03, às 19h</b></p><p class="small muted">Com o time Nissei. Traga suas perguntas sobre cupom, comissão e conteúdo.</p>
             <button class="btn ${rem ? 'btn-ghost' : 'btn-primary'} btn-sm" style="margin-top:12px" data-act="live-remind">${icon('bell', 15)} ${rem ? 'Lembrete ativo' : 'Quero ser lembrada'}</button></div>
           <div class="card card-pad"><b class="row">${icon('whatsapp', 17)} Precisa de ajuda?</b><p class="small muted" style="margin:6px 0 12px">Fale com o time pelo WhatsApp. Respondemos em horário comercial.</p><button class="btn btn-leaf btn-sm" data-act="wa-support">${icon('whatsapp', 15)} Falar com o time</button></div>
         </div></div></div>`;
@@ -532,7 +554,7 @@
         <div class="notice">${icon('info', 18)}<div>Usamos a conexão só para ler seguidores, engajamento e os posts com a sua hashtag. Nunca publicamos nada por você. <button class="link" data-act="sync-net">Atualizar métricas agora</button></div></div></div>`,
       recebimento: `<div class="card card-pad stack"><div class="notice">${icon('wallet', 18)}<div>As comissões são pagas todo dia 10, por Pix, com o mês anterior já fechado.</div></div>
         <div class="grid2"><div class="field"><label>Chave Pix</label><input class="input" id="pf-pix" value="${esc(me.pix || '')}"></div>
-        <div class="field"><label>Modalidade</label><select class="select" id="pf-pay">${['Pessoa física (RPA)', 'MEI (nota fiscal)'].map((t) => `<option ${t === me.payType ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
+        <div class="field"><label>Modalidade</label><select class="select" id="pf-pay">${['Pessoa física (RPA)', 'MEI ou empresa (nota fiscal)'].map((t) => `<option ${t === me.payType || (t.indexOf('MEI') === 0 && /^MEI/.test(me.payType || '')) ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
         <p class="small muted">Pessoa física recebe por RPA, com retenção de impostos. MEI emite nota fiscal para a Nissei.</p>
         <div class="row" style="justify-content:flex-end"><button class="btn btn-primary" data-act="save-pay">Salvar recebimento</button></div></div>`,
       privacidade: `<div class="stack"><div class="card card-pad stack">

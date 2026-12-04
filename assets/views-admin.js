@@ -31,7 +31,7 @@
   const norm = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '');
   const copyText = (t, msg) => { const done = () => toast(msg || 'Copiado', 'copy'); if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, done); else done(); };
   const downloadCsv = (name, rows) => {
-    const csv = '﻿' + rows.map((r) => r.map((c) => '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"').join(';')).join('\n');
+    const csv = '﻿' + rows.map((r) => r.map((c) => { let v = String(c == null ? '' : c); if (typeof c === 'string' && /^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }).join(';')).join('\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = name; document.body.appendChild(a); a.click(); a.remove();
   };
 
@@ -83,6 +83,16 @@
   const alertTags = (c) => alertsOf(c).map((x) => `<span class="tag ${x[0]}" ${c.flag && x[1] === 'Perfil privado' ? 'title="' + esc(c.flag) + '"' : ''}>${x[1]}</span>`).join(' ') || '<span class="small muted">Sem alertas</span>';
   const byId = (id) => VC.creators.find((c) => c.id === +id);
   const sel = new Set();
+  let lastHash = null; // a seleção é compartilhada entre rotas: limpa a cada navegação (render sem mudar a rota preserva)
+  const resetSel = () => { if (lastHash !== location.hash) { sel.clear(); lastHash = location.hash; } };
+  const nameOf = (c) => (c.me && S().me && S().me.name) || c.name;
+  // operações separadas (requisito 12): S().op = afiliados | permutados | ugc
+  const OPL = { afiliados: 'Afiliados', permutados: 'Permutados', ugc: 'UGC' };
+  const opOf = () => (OPL[S().op] ? S().op : 'afiliados');
+  const inOp = (c) => { const o = opOf(); return o === 'permutados' ? c.type === 'permutado' : o === 'ugc' ? c.type === 'ugc' : c.type === 'afiliado'; };
+  const opBanner = (note) => opOf() === 'afiliados'
+    ? '<div class="notice" style="margin-bottom:16px">' + icon('layers', 18) + '<div style="flex:1">Operação: Afiliados' + (note ? ' · ' + note : '') + '</div></div>'
+    : '<div class="notice sun" style="margin-bottom:16px">' + icon('layers', 18) + '<div style="flex:1"><b>Operação: ' + OPL[opOf()] + '</b> · os números abaixo são só desta operação</div><button class="btn btn-soft btn-sm" data-act="set-op" data-op="afiliados">Voltar para Afiliados</button></div>';
 
   // decisões da triagem
   const decide = (ids, val) => {
@@ -109,7 +119,7 @@
     const pendingNow = c.status === 'pendente' && !s.decisions[c.id];
     drawer(`<div class="row-between" style="padding:18px 20px;border-bottom:1px solid var(--line)"><b>Perfil do criador</b><button class="iconbtn" data-act="close-drawer" aria-label="Fechar">${icon('x')}</button></div>
       <div style="padding:22px 20px" class="stack">
-        <div class="row" style="gap:14px">${avatar(c.name, 'lg')}<div style="min-width:0"><h2 style="font-size:20px">${esc(c.name)}</h2><div class="small muted">${esc(c.handle)} · ${esc(c.city)}/${esc(c.uf)}</div><div class="row" style="margin-top:8px;flex-wrap:wrap">${stTag(st)}<span class="tag teal">${typeLabel(c.type)}</span><span class="tag violet">${icon('award', 12)} ${lv.name}</span></div></div></div>
+        <div class="row" style="gap:14px">${avatar(nameOf(c), 'lg')}<div style="min-width:0"><h2 style="font-size:20px">${esc(nameOf(c))}</h2><div class="small muted">${esc(c.handle)} · ${esc(c.city)}/${esc(c.uf)}</div><div class="row" style="margin-top:8px;flex-wrap:wrap">${stTag(st)}<span class="tag teal">${typeLabel(c.type)}</span><span class="tag violet">${icon('award', 12)} ${lv.name}</span></div></div></div>
         <dl class="kv"><dt>Nichos</dt><dd>${c.niches.map(esc).join(', ')}</dd><dt>Redes</dt><dd>${esc(c.net)}</dd><dt>Seguidores</dt><dd>${k(c.followers)}</dd><dt>Engajamento</dt><dd>${eng(c.engagement)}</dd><dt>Nota de aderência</dt><dd>${scoreCell(c.score)}</dd><dt>Entrou em</dt><dd>${esc(c.joined)}</dd></dl>
         <div class="card card-pad"><div class="row-between"><b class="row">${icon('tag', 16)} Cupom</b>${coupon ? '<span class="tag leaf">Ativo no e-commerce</span>' : '<span class="tag">Ainda não gerado</span>'}</div>
           <div style="margin-top:10px;font-weight:900;font-size:20px;letter-spacing:.08em;color:var(--teal)">${coupon ? esc(coupon) : '—'}</div></div>
@@ -141,19 +151,23 @@
 
   // ------------------------------------------------------------ visão geral
   route('/admin', Object.assign({ title: 'Visão geral' }, A), () => {
-    const s = ensure(); bindCommon();
-    const all = VC.creators; const live = all.filter((c) => !['pendente', 'reprovado'].includes(stOf(c)));
+    const s = ensure(); bindCommon(); resetSel();
+    const opm = opOf(); const all = VC.creators.filter(inOp); const live = all.filter((c) => !['pendente', 'reprovado'].includes(stOf(c)));
     const act = all.filter((c) => stOf(c) === 'ativo');
     const pendQ = all.filter((c) => c.status === 'pendente' && !s.decisions[c.id]);
     const posted = live.filter((c) => c.posts > 0 && stOf(c) === 'ativo'); const sold = posted.filter((c) => c.orders > 0); const recurring = sold.filter((c) => c.orders >= 10);
-    const fun = [['Cadastrados', VC.total, 'pelo link do Instagram'], ['Aprovados', estimate(live), ''], ['Fizeram o 1º post', estimate(posted), ''], ['Fizeram a 1ª venda', estimate(sold), ''], ['Vendendo todo mês', estimate(recurring), '10+ pedidos no mês']];
+    const fun = [['Cadastrados', estimate(all), 'pelo link do Instagram'], ['Aprovados', estimate(live), ''], ['Fizeram o 1º post', estimate(posted), ''], ['Fizeram a 1ª venda', estimate(sold), ''], ['Vendendo todo mês', estimate(recurring), '10+ pedidos no mês']];
     let gap = 1; let low = 101; fun.forEach((f, i) => { if (i) { const p = pct(f[1], fun[i - 1][1]); if (p < low) { low = p; gap = i; } } });
     const sales = sumW(act, (c) => c.sales); const orders = sumW(act, (c) => c.orders); const comm = sumW(act, commOfC);
     const permPart = s.campaigns.filter((c) => c.type === 'permuta' && c.status === 'ativa').reduce((a, c) => a + (c.participants || 0), 0);
     const permCost = permPart * KIT_COST; const prizes = prizeCost(); const cost = comm + prizes + permCost;
     // fonte única com o relatório da convenção e o fechamento (views-admin-ops.js)
     const F = App.finance ? App.finance() : null;
-    const kSales = F ? F.revenue : sales; const kOrders = F ? F.orders : orders; const kComm = F ? F.comm : comm; const kCost = F ? F.cost : cost;
+    // afiliados: dinheiro consolidado (App.finance, todos os criadores); permutados/UGC: números da própria operação
+    const consolidated = opm === 'afiliados' && !!F;
+    const opCost = comm + (opm === 'permutados' ? permCost : 0);
+    const kSales = consolidated ? F.revenue : sales; const kOrders = consolidated ? F.orders : orders; const kGen = consolidated ? F.comm : comm; const kCost = consolidated ? F.cost : opCost;
+    const kComm = consolidated && F.T && F.T.payable != null ? F.T.payable : kGen;
     const top = act.slice().sort((a, b) => b.sales - a.sales).slice(0, 5);
     const perUf = Object.keys(VC.UF).map((u) => [u, sumW(act.filter((c) => c.uf === u), (c) => c.sales)]).sort((a, b) => b[1] - a[1]);
     const actCamps = s.campaigns.filter((c) => c.status === 'ativa');
@@ -162,13 +176,13 @@
     const inRev = s.deliveries.filter((d) => d.stage === 'Em revisão').length;
     on('nudge', () => toast('Lembrete com vídeo e roteiro enviado por WhatsApp para ≈ ' + fmt(fun[3][1] - fun[4][1]) + ' criadores com 1ª venda e baixa recorrência', 'whatsapp'));
 
-    return `<div class="page">${pageH('Olá, Daniel', 'Programa Nissei Creators em março/2027, cerca de 6 semanas após o lançamento na convenção.', '<button class="btn btn-ghost" data-go="/admin/relatorios?tab=exec">' + icon('download', 15) + ' Resumo para a convenção</button><button class="btn btn-primary" data-go="/admin/cadastros">' + icon('userCheck', 15) + ' Triagem' + (pendQ.length ? ' (' + fmt(estimate(pendQ)) + ')' : '') + '</button>')}
+    return `<div class="page">${opBanner('os valores em R$ são consolidados do programa (todos os tipos de criador); contagens, funil e rankings mostram só afiliados')}${pageH('Olá, Daniel', 'Programa Nissei Creators em março/2027, cerca de 6 semanas após o lançamento na convenção.', '<button class="btn btn-ghost" data-go="/admin/relatorios?tab=exec">' + icon('download', 15) + ' Resumo para a convenção</button><button class="btn btn-primary" data-go="/admin/cadastros">' + icon('userCheck', 15) + ' Triagem' + (pendQ.length ? ' (' + fmt(estimate(pendQ)) + ')' : '') + '</button>')}
       <div class="kpis">
-        ${kpi('Criadores cadastrados', fmt(VC.total), '+' + fmt(estimate(pendQ)) + ' aguardando triagem', 'users')}
-        ${kpi('Criadores ativos', fmt(estimate(act)), pct(estimate(act), VC.total) + '% da base', 'userCheck')}
+        ${kpi('Criadores cadastrados', fmt(estimate(all)), '+' + fmt(estimate(pendQ)) + ' aguardando triagem', 'users')}
+        ${kpi('Criadores ativos', fmt(estimate(act)), pct(estimate(act), estimate(all)) + '% da base', 'userCheck')}
         ${kpi('Vendas pelos cupons no mês', brl0(kSales), fmt(kOrders) + ' pedidos em março', 'cart')}
-        ${kpi('Comissão a pagar', brl0(kComm), 'apuração de março, pagamento previsto 10/04', 'wallet')}
-        ${kpi('Retorno do programa', (kCost ? (kSales / kCost).toFixed(1).replace('.', ',') : '0') + 'x', 'R$ ' + (kCost ? (kSales / kCost).toFixed(2).replace('.', ',') : '0') + ' vendidos por R$ 1 investido (com mensalidade)', 'trend')}
+        ${kpi('Comissão a pagar', brl0(kComm), 'apuração de março, pagamento previsto 10/04' + (consolidated && kGen !== kComm ? ' · gerada no mês: ' + brl0(kGen) : ''), 'wallet')}
+        ${kpi('Retorno do programa', (kCost ? (kSales / kCost).toFixed(1).replace('.', ',') : '0') + 'x', 'R$ ' + (kCost ? (kSales / kCost).toFixed(2).replace('.', ',') : '0') + ' vendidos por R$ 1 investido' + (consolidated ? ' (com mensalidade)' : ' (só comissão' + (opm === 'permutados' ? ' e produtos' : '') + ' desta operação)'), 'trend')}
       </div>
       <div class="card" style="margin-bottom:18px" data-tour="ad-funnel"><div class="card-h"><h3>${icon('filter', 17)} Funil dos criadores</h3><span class="small muted">Do cadastro até a venda recorrente</span></div><div class="card-b">
         <div class="funnel">${fun.map((f, i) => `<div class="f ${i === gap ? 'ad-gap' : ''}"><span>${f[0]}</span><b>${fmt(f[1])}</b><span>${i ? pct(f[1], fun[i - 1][1]) + '% da etapa anterior' : (f[2] || '100%')}</span>${i === gap ? '<div class="tag sun" style="margin-top:6px">' + icon('flame', 12) + ' Gargalo</div>' : ''}</div>`).join('')}</div>
@@ -187,10 +201,10 @@
             ${actCamps.map((c) => `<div class="ad-trow" style="cursor:pointer" data-go="/admin/campanhas/${esc(c.id)}"><div style="min-width:0"><b style="font-size:13.5px">${esc(c.title)}</b><div class="small muted">${campType(c.type)} · até ${esc(c.ends)} · ${fmt(c.participants || 0)} criadores</div></div><b>${brl0(c.sales || 0)}</b></div>`).join('') || '<div class="small muted">Nenhuma campanha ativa. Crie a primeira em Campanhas.</div>'}
           </div></div>
           <div class="card"><div class="card-h"><h3>${icon('wallet', 17)} Custo do programa no mês</h3></div><div class="card-b stack-sm small">
-            ${F ? [['Mensalidade da plataforma', F.fixed.fee], ['Comissões', F.comm], ['Prêmios do ranking (top 3)', F.fixed.prizes], ['Desafios relâmpago', F.fixed.challenges], ['Produtos de permuta', F.fixed.permuta]].map(([l, v]) => `<div class="row-between"><span>${l}</span><b>${brl0(v)}</b></div>`).join('') : `<div class="row-between"><span>Comissões</span><b>${brl0(comm)}</b></div><div class="row-between"><span>Prêmios do ranking (top 3)</span><b>${brl0(prizes)}</b></div><div class="row-between"><span>Produtos de permuta</span><b>${brl0(permCost)}</b></div>`}
+            ${consolidated ? [['Mensalidade da plataforma', F.fixed.fee], ['Comissões', F.comm], ['Prêmios do ranking (top 3)', F.fixed.prizes], ['Desafios relâmpago', F.fixed.challenges], ['Produtos de permuta', F.fixed.permuta]].map(([l, v]) => `<div class="row-between"><span>${l}</span><b>${brl0(v)}</b></div>`).join('') : `<div class="row-between"><span>Comissões geradas</span><b>${brl0(comm)}</b></div>${opm === 'permutados' ? '<div class="row-between"><span>Produtos de permuta</span><b>' + brl0(permCost) + '</b></div>' : ''}`}
             <div class="divider"></div>
             <div class="row-between"><b>Total</b><b style="font-size:16px">${brl0(kCost)}</b></div>
-            <div class="small muted">Mesmos números do resumo para a convenção. Mensalidade ilustrativa, conforme a proposta comercial.</div>
+            <div class="small muted">${consolidated ? 'Mesmos números do resumo para a convenção. Mensalidade ilustrativa, conforme a proposta comercial.' : 'Só os custos desta operação. Mensalidade e prêmios do ranking ficam no consolidado de Afiliados.'}</div>
           </div></div>
           <div class="card"><div class="card-h"><h3>${icon('bell', 17)} Pendências</h3></div><div class="card-b stack-sm">
             <button class="row btn-ghost" style="padding:10px 12px;border-radius:12px;width:100%;text-align:left" data-go="/admin/cadastros">${icon('userCheck', 16, 'muted')}<span style="flex:1;font-size:13.5px"><b>${fmt(estimate(pendQ))}</b> cadastros na fila de triagem</span>${icon('right', 15, 'muted')}</button>
@@ -203,7 +217,7 @@
 
   // ------------------------------------------------------------ triagem
   route('/admin/cadastros', Object.assign({ title: 'Triagem de cadastros' }, A), (p, q) => {
-    const s = ensure(); bindCommon();
+    const s = ensure(); bindCommon(); resetSel();
     const tab = q.tab === 'higiene' ? 'higiene' : 'fila';
     const pendAll = VC.creators.filter((c) => c.status === 'pendente');
     const pendOpen = pendAll.filter((c) => !s.decisions[c.id]);
@@ -298,16 +312,16 @@
 
   // ------------------------------------------------------------ criadores e praças
   route('/admin/criadores', Object.assign({ title: 'Criadores e praças' }, A), (p, q) => {
-    const s = ensure(); bindCommon();
+    const s = ensure(); bindCommon(); resetSel();
     if (q.uf && !VC.UF[q.uf]) { q.uf = ''; q.city = ''; }
     const filt = (ignoreUf) => VC.creators.filter((c) => {
       const st = stOf(c);
+      if (!inOp(c)) return false;
       if (!ignoreUf && q.uf && c.uf !== q.uf) return false;
       if (!ignoreUf && q.city && c.city !== q.city) return false;
       if (q.niche && !c.niches.includes(q.niche)) return false;
       if (q.lvl && level(c.lifetime || 0).name !== q.lvl) return false;
       if (q.net && c.net.indexOf(q.net) < 0) return false;
-      if (q.type && c.type !== q.type) return false;
       if (q.st && st !== q.st) return false;
       if (q.s) { const t = q.s.toLowerCase(); if (![c.name, c.handle, couponOf(c), c.city].join(' ').toLowerCase().includes(t)) return false; }
       return true;
@@ -323,7 +337,7 @@
     const lim = Math.max(30, +q.n || 30); const shown = sorted.slice(0, lim);
     const setQ = (patch) => { sel.clear(); go('/admin/criadores' + qs(Object.assign({}, q, patch))); };
     const cities = q.uf ? VC.UF[q.uf].cities.map((c) => [c, metric(forMap.filter((x) => x.uf === q.uf && x.city === c))]).filter((c) => c[1] > 0).sort((a, b) => b[1] - a[1]) : [];
-    const anyFilter = ['uf', 'city', 'niche', 'lvl', 'net', 'type', 'st', 's'].some((key) => q[key]);
+    const anyFilter = ['uf', 'city', 'niche', 'lvl', 'net', 'st', 's'].some((key) => q[key]);
 
     on('flt', (el) => { const patch = { [el.name]: el.value, n: '' }; if (el.name === 'uf') patch.city = ''; setQ(patch); });
     on('flt-search', (el) => { clearTimeout(App._t); App._t = setTimeout(() => setQ({ s: el.value, n: '' }), 350); });
@@ -352,7 +366,7 @@
       camp.participants = (camp.participants || 0) + Math.round(ids.length * VC.scale); sel.clear(); save(); closeModal(); render(); toast(fmt(ids.length) + ' convites enviados para ' + camp.title, 'send');
     });
 
-    return `<div class="page">${pageH('Criadores e praças', 'A base de criadores por praça, com vendas, nível e cupom de cada um.', '<button class="btn btn-ghost" data-act="export">' + icon('download', 15) + ' Exportar CSV</button>')}
+    return `<div class="page">${opBanner()}${pageH('Criadores e praças', 'A base de criadores por praça, com vendas, nível e cupom de cada um.', '<button class="btn btn-ghost" data-act="export">' + icon('download', 15) + ' Exportar CSV</button>')}
       <div class="card card-pad" style="margin-bottom:16px"><div class="row" style="flex-wrap:wrap;gap:10px">
         <div class="input-icon" style="flex:1;min-width:200px">${icon('search', 16)}<input class="input" placeholder="Nome, @, cupom ou cidade" value="${esc(q.s || '')}" data-input="flt-search"></div>
         <select class="select" name="uf" data-change="flt" style="width:auto"><option value="">Todas as praças</option>${Object.keys(VC.UF).map((u) => `<option value="${u}" ${q.uf === u ? 'selected' : ''}>${u} · ${esc(VC.UF[u].n)}</option>`).join('')}</select>
@@ -360,7 +374,7 @@
         <select class="select" name="niche" data-change="flt" style="width:auto"><option value="">Todos os nichos</option>${VC.NICHES.map((n) => `<option ${q.niche === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
         <select class="select" name="lvl" data-change="flt" style="width:auto"><option value="">Todos os níveis</option>${App.LEVELS.map((l) => `<option ${q.lvl === l[0] ? 'selected' : ''}>${esc(l[0])}</option>`).join('')}</select>
         <select class="select" name="net" data-change="flt" style="width:auto"><option value="">Todas as redes</option><option ${q.net === 'Instagram' ? 'selected' : ''}>Instagram</option><option ${q.net === 'TikTok' ? 'selected' : ''}>TikTok</option></select>
-        <select class="select" name="type" data-change="flt" style="width:auto"><option value="">Todos os tipos</option><option value="afiliado" ${q.type === 'afiliado' ? 'selected' : ''}>Afiliado</option><option value="permutado" ${q.type === 'permutado' ? 'selected' : ''}>Permutado</option><option value="ugc" ${q.type === 'ugc' ? 'selected' : ''}>UGC</option></select>
+        <select class="select" style="width:auto" disabled title="O tipo segue a operação escolhida no topo"><option>${OPL[opOf()]}</option></select>
         <select class="select" name="st" data-change="flt" style="width:auto"><option value="">Todos os status</option>${['ativo', 'inativo', 'pendente', 'reprovado', 'desabilitado'].map((x) => `<option value="${x}" ${q.st === x ? 'selected' : ''}>${x[0].toUpperCase() + x.slice(1)}</option>`).join('')}</select>
         ${anyFilter ? '<button class="link small" data-act="clear">Limpar filtros</button>' : ''}
       </div></div>
@@ -386,7 +400,7 @@
   // ------------------------------------------------------------ campanhas
   const enrollLink = (c) => 'nissei.trendsoninfluence.com/#/cadastro?campanha=' + encodeURIComponent(c.id);
   const dm = (iso) => iso.slice(8, 10) + '/' + iso.slice(5, 7);
-  const linkModal = (c) => modal(modalH('Link de inscrição pronto', esc(c.title)) + `<div class="modal-b stack"><div class="ad-link"><input class="input" id="lk-v" readonly value="${esc(enrollLink(c))}"><button class="btn btn-primary" data-act="lk-copy">${icon('copy', 15)} Copiar link</button></div><div class="notice">${icon('instagram', 18)}<div>Cole o link na bio, nos stories e no post da Nissei. Quem se cadastrar por ele já entra na fila de triagem com esta campanha marcada.</div></div></div><div class="modal-f"><button class="btn btn-ghost" data-act="close-modal">Fechar</button><button class="btn btn-leaf" data-act="lk-post">${icon('instagram', 15)} Agendar post no Instagram</button></div>`, { nofocus: true });
+  const linkModal = (c) => modal(modalH('Link de inscrição pronto', esc(c.title)) + `<div class="modal-b stack"><div class="ad-link"><input class="input" id="lk-v" readonly value="${esc(enrollLink(c))}"><button class="btn btn-primary" data-act="lk-copy">${icon('copy', 15)} Copiar link</button></div><div class="notice">${icon('instagram', 18)}<div>Cole o link na bio, nos stories e no post da Nissei. O link leva a pessoa ao cadastro; depois de aprovada na triagem, a campanha fica disponível para ela na área do criador.</div></div></div><div class="modal-f"><button class="btn btn-ghost" data-act="close-modal">Fechar</button><button class="btn btn-leaf" data-act="lk-post">${icon('instagram', 15)} Agendar post no Instagram</button></div>`, { nofocus: true });
   const bindLink = (c) => {
     on('lk-copy', () => copyText(enrollLink(c), 'Link de inscrição copiado'));
     on('lk-post', () => { closeModal(); toast('Na versão real, o post sai agendado pela API da Meta no perfil da Nissei', 'instagram'); });
@@ -398,16 +412,17 @@
     const list = s.campaigns.filter((c) => !f || c.status === f);
     const act = s.campaigns.filter((c) => c.status === 'ativa');
     const cats = s.categories.filter((c) => !c.blocked);
-    const today = (s.campaigns.find((c) => c.status === 'ativa') || {}).ends;
+    const dkey = (d) => { const m = String(d || '').match(/(\d{2})\/(\d{2})/); return m ? +m[2] * 100 + +m[1] : 9999; }; // dd/mm, mesmo ano (2027)
+    const nextEnd = (act.slice().sort((a, b) => dkey(a.ends) - dkey(b.ends))[0] || {}).ends;
 
     on('nc', () => modal(modalH('Nova campanha', 'A campanha aparece na área dos criadores assim que for publicada.') + `<div class="modal-b stack">
       <div class="field"><label>Nome da campanha</label><input class="input" id="nc-title" placeholder="Ex.: Dia das Mães · Presentes"></div>
       <div class="grid2"><div class="field"><label>Modelo</label><select class="select" id="nc-type"><option value="comissao">Comissão por venda</option><option value="permuta">Permuta (envio de produto)</option><option value="ambos">Comissão + produto</option></select></div>
         <div class="field"><label>Inscrição</label><select class="select" id="nc-open"><option value="1">Aberta: qualquer criador aprovado entra</option><option value="0">Só por convite</option></select></div></div>
-      <div class="grid2"><div class="field"><label>Início</label><input class="input" type="date" id="nc-start" value="2027-04-01"></div><div class="field"><label>Fim</label><input class="input" type="date" id="nc-end" value="2027-04-30"></div></div>
+      <div class="grid2"><div class="field"><label>Início</label><input class="input" type="date" id="nc-start" value="2027-03-15" min="2027-03-13"></div><div class="field"><label>Fim</label><input class="input" type="date" id="nc-end" value="2027-04-30"></div></div>
       <div class="field"><label>Categorias elegíveis</label><div class="chips" id="nc-cats">${cats.map((c) => `<span class="chip ${['dermo', 'beleza'].includes(c.id) ? 'on' : ''}" data-act="nc-cat" data-cat="${esc(c.id)}" tabindex="0">${esc(c.name)} · ${c.rate}%</span>`).join('')}<span class="chip" data-act="nc-meds" style="opacity:.6;cursor:not-allowed">${icon('lock', 13)} Medicamentos</span></div>
         <div class="hint">Medicamentos ficam fora: publicidade regulada pela ANVISA (RDC 96/2008) e pelo CONAR. A validação final é com o jurídico da Nissei.</div></div>
-      <div class="grid3"><div class="field"><label>Desconto do cupom (%)</label><input class="input" type="number" id="nc-disc" min="0" max="30" value="10"></div><div class="field"><label>Prefixo do cupom</label><input class="input" id="nc-prefix" maxlength="8" placeholder="Ex.: MAES"></div><div class="field"><label>Hashtag</label><input class="input" id="nc-tag" placeholder="#NisseiMaes"></div></div>
+      <div class="grid3"><div class="field"><label>Desconto do cupom (%)</label><input class="input" type="number" id="nc-disc" min="0" max="30" value="10"></div><div class="field"><label>Prefixo do cupom</label><input class="input" id="nc-prefix" maxlength="8" placeholder="Ex.: MAES"><div class="hint">Usado para cupons de campanha, ex.: VERAO-BRUNA. Por padrão cada criador usa o cupom pessoal.</div></div><div class="field"><label>Hashtag</label><input class="input" id="nc-tag" placeholder="#NisseiMaes"></div></div>
       <div class="field"><label>Briefing para o criador</label><textarea class="textarea" id="nc-brief" placeholder="O que gravar, o que mostrar e o tom. Lembre de sinalizar a parceria com #publi."></textarea></div>
       <div class="grid2"><div class="field"><label>Produtos sugeridos (um por linha)</label><textarea class="textarea" id="nc-prods" placeholder="Hidratante corporal&#10;Protetor solar"></textarea></div><div class="field"><label>Produto ou kit enviado (permuta)</label><input class="input" id="nc-kit" placeholder="Ex.: Kit de presente marca própria"><label style="margin-top:8px">Prêmio top 3 da campanha</label><input class="input" id="nc-prize" placeholder="Ex.: Kit Nissei de R$ 200"></div></div>
       <label class="check"><input type="checkbox" id="nc-ig" checked> <span>Divulgar no Instagram da Nissei (gera o link de inscrição para copiar)</span></label>
@@ -438,7 +453,7 @@
     });
 
     return `<div class="page">${pageH('Campanhas', 'Crie campanhas de comissão, permuta ou os dois. Os criadores entram pelo link ou por convite.', '<button class="btn btn-primary" data-act="nc" data-tour="ad-new-campaign">' + icon('plus', 16) + ' Nova campanha</button>')}
-      <div class="kpis">${kpi('Campanhas ativas', fmt(act.length), 'prazo mais próximo: ' + esc(today || '—'), 'megaphone')}${kpi('Participações', fmt(s.campaigns.reduce((a, c) => a + (c.participants || 0), 0)), 'criadores em campanhas', 'users')}${kpi('Vendas das campanhas', brl0(s.campaigns.reduce((a, c) => a + (c.sales || 0), 0)), fmt(s.campaigns.reduce((a, c) => a + (c.orders || 0), 0)) + ' pedidos', 'cart')}${kpi('Conteúdos captados', fmt(s.campaigns.reduce((a, c) => a + (c.posts || 0), 0)), 'por hashtag e marcação', 'video')}</div>
+      <div class="kpis">${kpi('Campanhas ativas', fmt(act.length), 'prazo mais próximo: ' + esc(nextEnd || '—'), 'megaphone')}${kpi('Participações', fmt(act.reduce((a, c) => a + (c.participants || 0), 0)), 'criadores em campanhas ativas', 'users')}${kpi('Vendas das campanhas ativas', brl0(act.reduce((a, c) => a + (c.sales || 0), 0)), fmt(act.reduce((a, c) => a + (c.orders || 0), 0)) + ' pedidos', 'cart')}${kpi('Conteúdos captados', fmt(act.reduce((a, c) => a + (c.posts || 0), 0)), 'campanhas ativas, por hashtag e marcação', 'video')}</div>
       <div class="tabs">${[['', 'Todas'], ['ativa', 'Ativas'], ['rascunho', 'Rascunhos'], ['encerrada', 'Encerradas']].map(([v, l]) => `<button class="${f === v ? 'on' : ''}" data-go="/admin/campanhas${v ? '?f=' + v : ''}">${l} (${v ? s.campaigns.filter((c) => c.status === v).length : s.campaigns.length})</button>`).join('')}</div>
       <div class="stack">${list.map((c) => `<div class="card card-pad" style="cursor:pointer" data-go="/admin/campanhas/${esc(c.id)}">
         <div class="row-between" style="flex-wrap:wrap;gap:10px"><div class="row" style="gap:14px;min-width:0"><div class="thumb ${esc(c.tone || 'blue')}" style="width:54px;height:54px;flex:none">${icon('megaphone', 24)}</div><div style="min-width:0"><h3 style="font-size:17px">${esc(c.title)}</h3><div class="small muted">${campType(c.type)} · ${esc(c.period)} · ${esc(c.hashtag || '')} · ${c.open ? 'inscrição aberta' : 'por convite'}</div></div></div>${campTag(c.status)}</div>
@@ -460,12 +475,21 @@
     const wt = (x) => (x.sales || 0) + 40 + (hash(x.handle || x.name) % 60);
     const tw = rows.reduce((a, x) => a + wt(x), 0) || 1; const frac = rows.length / Math.max(P, rows.length || 1);
     const rate = avgCatRate(c.cats);
-    const out = rows.map((x) => { const sales = (c.sales || 0) * frac * wt(x) / tw; const orders = Math.round((c.orders || 0) * frac * wt(x) / tw); const lv = level(x.lifetime || 0); return { cr: x, sales, orders: sales > 0 ? Math.max(1, orders) : 0, comm: sales * (rate + lv.bonus) / 100 }; });
+    const out = rows.map((x) => {
+      if (x.me && S().me) { // persona: pedidos reais da própria conta nas categorias da campanha, mesma conta da tela dela
+        const bonus = level(S().me.lifetime || 0).bonus; const os = s.orders.filter((o) => o.st !== 'cancelada' && (c.cats || []).includes(o.cat));
+        return { cr: x, sales: os.reduce((a, o) => a + o.value, 0), orders: os.length, comm: os.reduce((a, o) => a + commOf(o, bonus), 0) };
+      }
+      // demais: parcela estimada da campanha, limitada ao total que o criador vendeu no mês
+      const cap = x.sales || 0; const sales = Math.min(cap, (c.sales || 0) * frac * wt(x) / tw);
+      const orders = Math.min(x.orders || 0, Math.round((c.orders || 0) * frac * wt(x) / tw));
+      return { cr: x, sales, orders: sales > 0 ? Math.max(1, orders) : 0, comm: App.adminCalc.commOfCreator({ sales, lifetime: x.lifetime || 0 }) };
+    });
     return { rows: out.sort((a, b) => b.sales - a.sales), P: Math.max(P, rows.length) };
   };
 
   route('/admin/campanhas/:id', Object.assign({ title: 'Campanha' }, A), (pr) => {
-    const s = ensure(); bindCommon();
+    const s = ensure(); bindCommon(); resetSel();
     const c = App.campaign(pr.id);
     if (!c) return `<div class="page">${pageH('Campanha não encontrada', 'Ela pode ter sido removida ou o link está incorreto.', '<button class="btn btn-primary" data-go="/admin/campanhas">Voltar para as campanhas</button>')}</div>`;
     const { rows, P } = participantsOf(c);
@@ -478,16 +502,16 @@
     on('publish', () => { c.status = 'ativa'; save(); if (App.notify) App.notify({ icon: 'megaphone', tone: 'teal', title: 'Nova campanha: ' + c.title, text: campType(c.type) + ' · até ' + c.ends, go: '/app/campanhas/' + c.id }); render(); toast('Campanha publicada para os criadores', 'megaphone'); });
     on('end', () => modal(modalH('Encerrar campanha', esc(c.title)) + `<div class="modal-b stack"><div class="notice sun">${icon('alert', 18)}<div>Os criadores deixam de ver a campanha como aberta e novas vendas dela não entram mais no ranking. Pedidos já feitos continuam valendo para a comissão.</div></div></div><div class="modal-f"><button class="btn btn-ghost" data-act="close-modal">Cancelar</button><button class="btn btn-danger" data-act="end-ok">Encerrar campanha</button></div>`, { nofocus: true }));
     on('end-ok', () => { c.status = 'encerrada'; save(); closeModal(); render(); toast('Campanha encerrada', 'check'); });
-    on('csv', () => { downloadCsv('campanha-' + c.id + '-vendas.csv', [['Criador', '@', 'Cupom', 'Pedidos', 'Vendas (R$)', 'Comissão (R$)']].concat(rows.map((r) => [r.cr.name, r.cr.handle, couponOf(r.cr) || r.cr.coupon || '', r.orders, r.sales.toFixed(2), r.comm.toFixed(2)]))); toast('Vendas por criador exportadas (amostra do mockup)', 'download'); });
+    on('csv', () => { downloadCsv('campanha-' + c.id + '-vendas.csv', [['Criador', '@', 'Cupom', 'Pedidos', 'Vendas (R$)', 'Comissão (R$)']].concat(rows.map((r) => [nameOf(r.cr), r.cr.handle, couponOf(r.cr) || r.cr.coupon || '', r.orders, r.sales.toFixed(2), r.comm.toFixed(2)]))); toast('Vendas por criador exportadas (amostra do mockup)', 'download'); });
     const actions = (c.status === 'rascunho' ? `<button class="btn btn-primary" data-act="publish">${icon('megaphone', 15)} Publicar</button>` : '') + (c.status !== 'encerrada' ? `<button class="btn btn-ghost" data-act="end">Encerrar campanha</button>` : '');
 
     return `<div class="page">${pageH(esc(c.title), campType(c.type) + ' · ' + esc(c.period) + ' · ' + esc(c.hashtag || ''), campTag(c.status) + actions, '<a data-go="/admin/campanhas">Campanhas</a>' + icon('right', 12))}
-      <div class="kpis">${kpi('Criadores', fmt(P), c.open ? 'inscrição aberta' : 'só por convite', 'users')}${kpi('Vendas', brl0(c.sales || 0), fmt(c.orders || 0) + ' pedidos', 'cart')}${kpi('Ticket médio', brl(c.orders ? c.sales / c.orders : 0), 'cupom de ' + (c.discount || 0) + '% para o cliente', 'tag')}${kpi('Comissão estimada', brl0(comm), 'taxa média de ' + rate.toFixed(1).replace('.', ',') + '% das categorias', 'wallet')}</div>
+      <div class="kpis">${kpi('Criadores', fmt(P), c.open ? 'inscrição aberta' : 'só por convite', 'users')}${kpi('Vendas', brl0(c.sales || 0), fmt(c.orders || 0) + ' pedidos', 'cart')}${kpi('Ticket médio', brl(c.orders ? c.sales / c.orders : 0), 'cupom de ' + (c.discount || 0) + '% para o cliente', 'tag')}${kpi('Comissão estimada', brl0(comm), 'taxa média de ' + rate.toFixed(1).replace('.', ',') + '% das categorias, sem bônus de nível', 'wallet')}</div>
       <div class="cols">
         <div class="stack">
           <div class="card" data-tour="ad-campaign-sales"><div class="card-h"><h3>${icon('cart', 17)} Vendas por criador</h3><button class="btn btn-ghost btn-sm" data-act="csv">${icon('download', 14)} Exportar CSV</button></div>
             <div class="table-wrap"><table class="t"><thead><tr><th>Criador</th><th>Cupom</th><th>Pedidos</th><th>Vendas</th><th>Comissão</th></tr></thead><tbody>
-            ${rows.slice(0, 15).map((r) => `<tr><td>${r.cr.id ? `<button class="who" data-act="open" data-id="${r.cr.id}" style="text-align:left">${avatar(r.cr.name, 'sm')}<div><b>${esc(r.cr.name)}${r.cr.me ? ' <span class="tag teal">persona</span>' : ''}</b><span>${esc(r.cr.handle)} · ${esc(r.cr.city)}/${esc(r.cr.uf)}</span></div></button>` : `<div class="who">${avatar(r.cr.name, 'sm')}<div><b>${esc(r.cr.name)}</b><span>${esc(r.cr.handle)}</span></div></div>`}</td><td><code>${esc(couponOf(r.cr) || r.cr.coupon || '—')}</code></td><td>${fmt(r.orders)}</td><td>${brl0(r.sales)}</td><td>${brl0(r.comm)}</td></tr>`).join('') || `<tr><td colspan="5"><div class="empty">${icon('users', 28)}<p>Ainda não há participantes. Divulgue o link de inscrição.</p></div></td></tr>`}
+            ${rows.slice(0, 15).map((r) => `<tr><td>${r.cr.id ? `<button class="who" data-act="open" data-id="${r.cr.id}" style="text-align:left">${avatar(nameOf(r.cr), 'sm')}<div><b>${esc(nameOf(r.cr))}${r.cr.me ? ' <span class="tag teal">persona</span>' : ''}</b><span>${esc(r.cr.handle)} · ${esc(r.cr.city)}/${esc(r.cr.uf)}</span></div></button>` : `<div class="who">${avatar(nameOf(r.cr), 'sm')}<div><b>${esc(nameOf(r.cr))}</b><span>${esc(r.cr.handle)}</span></div></div>`}</td><td><code>${esc(couponOf(r.cr) || r.cr.coupon || '—')}</code></td><td>${fmt(r.orders)}</td><td>${brl0(r.sales)}</td><td>${brl0(r.comm)}</td></tr>`).join('') || `<tr><td colspan="5"><div class="empty">${icon('users', 28)}<p>Ainda não há participantes. Divulgue o link de inscrição.</p></div></td></tr>`}
             </tbody></table></div>
             ${rows.length ? `<div class="small muted" style="padding:12px 16px">Amostra de ${Math.min(15, rows.length)} criadores${P > rows.length ? ' (≈ ' + fmt(P) + ' participantes no total)' : ''}. Os totais da campanha estão nos indicadores acima.</div>` : ''}</div>
           <div class="card"><div class="card-h"><h3>${icon('video', 17)} Conteúdos da campanha</h3><span class="small muted">${fmt(c.posts || 0)} captados por hashtag</span></div><div class="card-b">${posts.length ? `<div class="grid3" style="gap:12px">${posts.map((x) => `<div class="card card-pad" style="padding:12px"><div class="thumb ${x.tone === 'blue' ? 'teal' : esc(x.tone)}" style="height:90px">${icon('play', 24)}</div><b style="display:block;margin-top:8px;font-size:13px">${esc(x.who)}</b><div class="small muted">${esc(x.type)} · ${esc(x.net)}</div><div class="small" style="margin-top:4px">${k(x.views)} views · <b>${brl0(x.sales)}</b></div></div>`).join('')}</div>` : `<div class="empty">${icon('video', 28)}<p>Nenhum conteúdo captado ainda para esta campanha.</p></div>`}</div></div>
