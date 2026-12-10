@@ -52,7 +52,6 @@
       [1, 'Vendas por cupom lidas da API do e-commerce, com mapeamento cupom e criador', '“O e-commerce já mede o uso de cada cupom”', '/admin/integracoes', [7]],
       [1, 'Fechamento do mês em 5 etapas, com cálculo automático da comissão', '“Ao fim do mês, calcular e mostrar a comissão”', '/admin/comissoes', [6]],
       [1, 'Pagamento por Pix ou exportação para o financeiro', 'Pagar a comissão gerada pelas vendas do cupom', '/admin/comissoes', [6]],
-      [1, 'Notas fiscais de MEI e empresas (aprovar, recusar, cobrar) e contratação digital com termo aceito no cadastro', 'Briefing de produto: fim da contratação manual e controle das notas', '/admin/comissoes', [6], true],
       [1, 'Extrato do criador: pedidos, status, taxa e comissão', 'Mostrar a comissão para o criador', '/app/vendas', [6]],
       [1, 'Regras de comissão por categoria, com margem maior para marca própria', '“Entre 5 e 10%, talvez diferente por categoria”', '/admin/comissoes', [8]],
       [1, 'Bônus por nível de desempenho (Bronze a Diamante)', 'Incentivar o criador a crescer', '/admin/comissoes', [8, 11]],
@@ -97,7 +96,7 @@
   const QUESTIONS = [
     'Qual é a plataforma do e-commerce da Nissei e ela tem API de cupons? Quem é o contato do time de tecnologia?',
     'Quem gera os cupons: a nossa plataforma via API ou o time da Nissei?',
-    'Como a comissão será paga e qual o tratamento fiscal: RPA, MEI com nota fiscal, só Pix?',
+    'Como será a aprovação do lote e o pagamento das comissões pelo financeiro da Nissei?',
     'Quais são as praças atuais e a ordem de expansão depois de Curitiba?',
     'Existe marca própria? Quais SKUs entram com margem maior?',
     'Qual a política para medicamentos? O jurídico da Nissei valida as regras de publicidade (ANVISA, CONAR)?',

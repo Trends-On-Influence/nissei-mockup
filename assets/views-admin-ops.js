@@ -118,23 +118,6 @@
   };
   const addWa = (who, tpl, text) => { S().waLog.unshift({ at: stamp(), who, tpl, text }); };
 
-  // ------------------------------------------------------------ notas fiscais (MEI e empresa)
-  const INV_M = 'Março/2027';
-  const INV_TAG = { pendente: ['sun', 'Pendente'], enviada: ['teal', 'Enviada'], aprovada: ['leaf', 'Aprovada'], recusada: ['coral', 'Recusada'] };
-  const isMeiType = (t) => /MEI|empresa|CNPJ/i.test(String(t || ''));
-  const invBase = (id) => { const h = ((id * 37 + 11) % 97) % 10; return h < 2 ? 'pendente' : h < 4 ? 'enviada' : h < 9 ? 'aprovada' : 'recusada'; };
-  const isMeiRow = (r) => r.c.me ? isMeiType(S().me && S().me.payType) : r.c.id % 10 < 3; // cerca de 30% dos favorecidos
-  const wtOf = (r) => r.c.me ? 1 : r.w;
-  const invOf = (r) => {
-    const s = S();
-    if (r.c.me) { const iv = s.invoices[INV_M]; return { st: iv && INV_TAG[iv.status] ? iv.status : 'pendente', note: iv && iv.note || '', file: iv && iv.file || '', number: iv && iv.number || '', value: iv && iv.value || '' }; }
-    const d = s.invDecisions[r.id]; return d && INV_TAG[d.status] ? d : { st: invBase(r.id), note: '' };
-  };
-  const invDecide = (r, st, note) => {
-    const s = S(); s.invDecisions[r.id] = { status: st, st, note: note || '', at: stamp() };
-    if (r.c.me) s.invoices[INV_M] = Object.assign({}, s.invoices[INV_M], { status: st, note: note || '' });
-  };
-
   // ------------------------------------------------------------ modelo de comissão (fonte única de números)
   // Mix de vendas por categoria (mesmo critério do painel geral). Taxas sempre de S().categories via App.rateOf
   const MIX = { dermo: 0.28, beleza: 0.2, mp: 0.14, higiene: 0.12, infantil: 0.08, saude: 0.1, mercearia: 0.08 };
@@ -172,7 +155,7 @@
       rows.push(r);
     });
     const hold = s.closing.hold;
-    rows.forEach((r) => { r.held = hold[r.id] === true; r.waitInv = !r.held && isMeiRow(r) && invOf(r).st !== 'aprovada'; r.pay = !r.held && !r.waitInv && r.total >= MIN_PAY; r.carry = !r.held && !r.waitInv && r.total < MIN_PAY; });
+    rows.forEach((r) => { r.held = hold[r.id] === true; r.waitInv = false; r.pay = !r.held && !r.waitInv && r.total >= MIN_PAY; r.carry = !r.held && !r.waitInv && r.total < MIN_PAY; });
     rows.sort((a, b) => (b.c.me ? 1 : 0) - (a.c.me ? 1 : 0) || b.total - a.total);
     const sum = (f) => rows.reduce((a, r) => a + f(r) * r.w, 0);
     const T = { gross: sum((r) => r.gross), cancel: sum((r) => r.cancel), net: sum((r) => r.net), orders: Math.round(sum((r) => r.orders)), total: sum((r) => r.total), base: sum((r) => r.base), bonus: sum((r) => r.bonus),
@@ -297,7 +280,7 @@
     on('cl-more', () => { cl.limit = cl.limit > 12 ? 12 : 9999; save(); render(); });
     on('cl-csv', () => {
       const head = ['Criador', 'Instagram', 'Cupom', 'Chave Pix', 'Tipo de recebimento', 'Nível', 'Pedidos', 'Vendas líquidas (R$)', 'Comissão base (R$)', 'Bônus do nível (R$)', 'Total a pagar (R$)'];
-      const lines = M.rows.filter((r) => r.pay).map((r) => [r.c.name, r.c.handle, r.c.coupon || '', r.c.me ? s.me.pix : r.c.handle.replace('@', '') + '@email.com', r.c.me ? s.me.payType : 'Pessoa física (RPA)', r.lv, r.orders, csvNum(r.net), csvNum(r.base), csvNum(r.bonus), csvNum(r.total)].map(csvCell).join(';'));
+      const lines = M.rows.filter((r) => r.pay).map((r) => [r.c.name, r.c.handle, r.c.coupon || '', r.c.me ? s.me.pix : r.c.handle.replace('@', '') + '@email.com', 'Pix', r.lv, r.orders, csvNum(r.net), csvNum(r.base), csvNum(r.bonus), csvNum(r.total)].map(csvCell).join(';'));
       const pr = M.rows.filter((r) => r.pay); const ps = (f) => pr.reduce((a, r) => a + f(r), 0);
       lines.push(['TOTAL DA AMOSTRA (' + pr.length + ' criadores)', '', '', '', '', '', ps((r) => r.orders), csvNum(ps((r) => r.net)), csvNum(ps((r) => r.base)), csvNum(ps((r) => r.bonus)), csvNum(ps((r) => r.total))].map(csvCell).join(';'));
       lines.push(['TOTAL DA BASE (' + T.payCount + ' criadores, ampliado a partir da amostra)', '', '', '', '', '', T.orders, csvNum(T.net), csvNum(T.base), csvNum(T.bonus), csvNum(T.payable)].map(csvCell).join(';'));
@@ -309,7 +292,7 @@
       cl.paid = true; cl.method = method;
       cl.result = { sales: T.net, orders: T.orders, creators: T.payCount, comm: T.payable };
       const st = s.statements.find((x) => /^Mar/.test(x.m));
-      if (st && me) { st.orders = me.orders; st.sales = Math.round(me.net * 100) / 100; st.comm = Math.round(me.base * 100) / 100; st.bonus = Math.round(me.bonus * 100) / 100; st.status = me.waitInv ? 'aguardando NF' : me.pay ? 'paga' : 'acumulada'; st.paid = me.waitInv ? 'aguardando nota fiscal aprovada' : me.pay ? '10/04 via Pix' : 'acumulada para abril'; }
+      if (st && me) { st.orders = me.orders; st.sales = Math.round(me.net * 100) / 100; st.comm = Math.round(me.base * 100) / 100; st.bonus = Math.round(me.bonus * 100) / 100; st.status = me.pay ? 'paga' : 'acumulada'; st.paid = me.pay ? '10/04 via Pix' : 'acumulada para abril'; }
       s.closeHistory = s.closeHistory.filter((h) => !/^Mar/.test(h.m)); s.closeHistory.push({ m: 'Março/2027', orders: T.orders, sales: Math.round(T.net), creators: T.payCount, comm: Math.round(T.payable * 100) / 100, paid: '10/04 via ' + (method === 'pix' ? 'Pix' : 'arquivo do financeiro'), status: 'paga' });
       if (me && me.pay) App.notify({ icon: 'checkCircle', tone: 'leaf', title: 'Comissão de março paga', text: brl(me.total) + ' via Pix em 10/04', go: '/app/vendas' });
       s.ecomLog.unshift({ at: stamp(), who: 'Financeiro', what: (method === 'pix' ? 'Lote Pix enviado ao banco' : 'Pagamento confirmado pelo financeiro') + ': ' + fmt(T.payCount) + ' criadores, ' + brl(T.payable) });
@@ -332,38 +315,19 @@
     on('meds-why', () => modal(modalH('Por que medicamentos ficam fora', 'Regra de compliance do programa') + `<div class="modal-b stack"><p>Medicamentos são produtos com publicidade regulada pela ANVISA (RDC 96/2008) e pelo CONAR. Comissão por venda estimula a divulgação, que não é permitida para influenciadores.</p><div class="notice sun">${icon('alert', 18)}<div>Validar com o jurídico da Nissei antes do lançamento. O cupom não vale para itens dessa categoria e a taxa fica travada em 0%.</div></div></div><div class="modal-f"><button class="btn btn-primary" data-act="close-modal">Entendi</button></div>`));
     on('hist-export', () => toast('O relatório detalhado de ' + 'fevereiro' + ' seria baixado em planilha para a contabilidade', 'download'));
 
-    // ---- documentos fiscais (MEI e empresa)
-    const invRows = M.rows.filter(isMeiRow); const rpaRows = M.rows.filter((r) => !isMeiRow(r));
-    const rowById = (id) => M.rows.find((r) => String(r.id) === String(id));
-    on('inv-approve', (el) => { const r = rowById(el.dataset.id); if (!r) return; invDecide(r, 'aprovada', ''); if (r.c.me) App.notify({ icon: 'checkCircle', tone: 'leaf', title: 'Nota fiscal aprovada', text: 'Sua comissão de março será paga no lote de 10/04', go: '/app/vendas' }); save(); render(); toast('Nota fiscal de ' + r.c.name + ' aprovada. O pagamento fica liberado', 'checkCircle'); });
-    on('inv-reopen', (el) => { const r = rowById(el.dataset.id); if (!r) return; invDecide(r, 'enviada', ''); save(); render(); toast('Nota reaberta para nova análise', 'refresh'); });
-    on('inv-refuse', (el) => { const r = rowById(el.dataset.id); if (!r) return;
-      modal(modalH('Recusar nota fiscal', esc(r.c.name) + ' · ' + esc(r.c.handle)) + `<div class="modal-b stack"><div class="field"><label>Motivo da recusa</label><textarea class="textarea" id="inv-reason" maxlength="240" placeholder="Ex.: o CNPJ da nota não é o mesmo do cadastro"></textarea><span class="hint">O criador recebe o motivo no WhatsApp e pode enviar uma nova nota.</span></div></div><div class="modal-f"><button class="btn btn-ghost" data-act="close-modal">Cancelar</button><button class="btn btn-danger" data-act="inv-refuse-ok" data-id="${esc(r.id)}">Recusar nota</button></div>`); });
-    on('inv-refuse-ok', (el) => { const r = rowById(el.dataset.id); const t2 = document.getElementById('inv-reason'); if (!r || !t2) return;
-      if (!t2.value.trim()) { t2.classList.add('err'); return; }
-      invDecide(r, 'recusada', t2.value.trim()); addWa(r.c.name, 'revisao_solicitada', r.c.first + ', não conseguimos aprovar sua nota fiscal: ' + t2.value.trim() + '. Pode enviar uma nova?');
-      if (r.c.me) App.notify({ icon: 'alert', tone: 'coral', title: 'Nota fiscal recusada', text: t2.value.trim(), go: '/app/vendas' });
-      save(); closeModal(); render(); toast('Nota recusada. O motivo foi enviado ao criador no WhatsApp', 'send'); });
-    on('inv-nudge', () => {
-      const pend = invRows.filter((r) => invOf(r).st === 'pendente'); const n = Math.round(pend.reduce((a, r) => a + wtOf(r), 0));
-      if (!pend.length) { toast('Nenhuma nota pendente para cobrar', 'info'); return; }
-      pend.slice(0, 4).forEach((r) => addWa(r.c.name, 'lembrete_prazo', 'Oi, ' + r.c.first + '! Falta enviar a nota fiscal de março para liberarmos seu pagamento. É só responder aqui com o arquivo.'));
-      save(); render(); toast('Cobrança enviada no WhatsApp para ' + fmt(n) + ' criadores com nota pendente', 'whatsapp'); });
-    on('inv-more', () => { cl.invAll = !cl.invAll; save(); render(); });
-
     // ---- painel do passo atual
     const stepInfo = [
       ['Importar vendas', 'cart', 'Em 01/04, buscamos na API do e-commerce todos os pedidos de março feitos com cupom de criador (de 01/03 a 31/03).', 'cl-import', 'Importar vendas do e-commerce', 'refresh'],
       ['Descontar cancelamentos', 'x', 'Pedidos cancelados e devolvidos saem da base. Em 01/04, todos os pedidos de março (o último é de 31/03) já passaram dos 7 dias de devolução, então os pendentes ficam aprovados.', 'cl-apply', 'Descontar cancelamentos e devoluções', 'check'],
       ['Revisar por criador', 'userCheck', unresolved.length ? 'Há ' + unresolved.length + ' criador(es) com muitos pedidos para o engajamento. Decida entre reter ou liberar cada um na tabela abaixo.' : 'Confira a tabela de comissões por criador. Nenhum alerta pendente.', 'cl-review', 'Concluir revisão', 'check'],
-      ['Aprovar o lote', 'shield', 'Ao aprovar, o lote de pagamentos fica travado para o financeiro: ' + fmt(T.payCount) + ' pagamentos, total de ' + brl(T.payable) + '.' + ' Comissões de MEI e empresas sem nota fiscal aprovada saem do lote e vão para o próximo.', 'cl-approve', 'Aprovar lote de pagamentos', 'checkCircle'],
+      ['Aprovar o lote', 'shield', 'Ao aprovar, o lote de pagamentos fica travado para o financeiro: ' + fmt(T.payCount) + ' pagamentos, total de ' + brl(T.payable) + '.', 'cl-approve', 'Aprovar lote de pagamentos', 'checkCircle'],
       ['Pagar ou exportar', 'wallet', 'Gere o pagamento por Pix pelo banco ou exporte o arquivo CSV para o financeiro da Nissei processar.', null, '', ''],
     ];
     const stepper = `<div class="ad-steps">${stepInfo.map((x, i) => `<div class="ad-step ${stepsDone[i] ? 'done' : i === cur ? 'cur' : ''}"><span class="n">${stepsDone[i] ? icon('check', 14) : i + 1}</span><span class="t">${x[0]}</span></div>`).join('')}</div>`;
     let panel;
     if (cur === -1) {
       const me = M.rows.find((r) => r.c.me);
-      panel = `<div class="notice leaf">${icon('checkCircle', 20)}<div><b>Simulação do fechamento de março concluída.</b> ${fmt(T.payCount)} criadores pagos (${brl(T.payable)}) por ${cl.method === 'pix' ? 'Pix' : 'arquivo do financeiro'}. ${me && me.pay ? 'O extrato da Bruna já mostra ' + brl(me.total) + ' como paga.' : ''}${me && me.waitInv ? 'A comissão da Bruna ficou aguardando a nota fiscal aprovada e sai no próximo lote.' : ''}${T.waitInvCount ? ' ' + fmt(T.waitInvCount) + ' criadores MEI ou empresa sem nota aprovada ficam para o próximo lote (' + brl(T.waitInv) + ').' : ''}${T.carryCount ? ' ' + fmt(T.carryCount) + ' criadores abaixo de ' + brl0(MIN_PAY) + ' acumulam para abril (' + brl(T.carry) + ').' : ''}</div></div>
+      panel = `<div class="notice leaf">${icon('checkCircle', 20)}<div><b>Simulação do fechamento de março concluída.</b> ${fmt(T.payCount)} criadores pagos (${brl(T.payable)}) por ${cl.method === 'pix' ? 'Pix' : 'arquivo do financeiro'}. ${me && me.pay ? 'O extrato da Bruna já mostra ' + brl(me.total) + ' como paga.' : ''}${T.carryCount ? ' ' + fmt(T.carryCount) + ' criadores abaixo de ' + brl0(MIN_PAY) + ' acumulam para abril (' + brl(T.carry) + ').' : ''}</div></div>
         <div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" data-go="/app/vendas">${icon('eye', 14)} Ver extrato da criadora</button><button class="btn btn-ghost btn-sm" data-act="cl-reset">${icon('refresh', 14)} Reiniciar fechamento (demonstração)</button></div>`;
     } else if (cur < 4) {
       const x = stepInfo[cur]; const blocked = cur === 2 && unresolved.length;
@@ -373,27 +337,9 @@
         <div class="row" style="flex-wrap:wrap"><button class="btn btn-ghost" data-act="cl-unapprove">Voltar</button><button class="btn btn-ghost" data-act="cl-csv">${icon('download', 16)} Exportar CSV</button>${cl.exported ? '<button class="btn btn-soft" data-act="cl-pay" data-m="csv">' + icon('check', 16) + ' Confirmar pagamento do financeiro</button>' : ''}<button class="btn btn-primary" data-act="cl-pay" data-m="pix">${icon('wallet', 16)} Gerar lote Pix</button></div></div>`;
     }
 
-    // ---- painel de documentos fiscais
-    const cnt = { pendente: 0, enviada: 0, aprovada: 0, recusada: 0 }; let waitPay = 0;
-    invRows.forEach((r) => { const st = invOf(r).st; cnt[st] += wtOf(r); if (r.waitInv) waitPay += r.total * wtOf(r); });
-    const meiN = Math.round(invRows.reduce((a, r) => a + wtOf(r), 0)); const rpaN = Math.round(rpaRows.reduce((a, r) => a + wtOf(r), 0));
-    const termsN = Math.round(VC.creators.reduce((a, c) => a + (c.status === 'ativo' || c.status === 'inativo' ? wOf(c) : 0), 0));
-    const invShown = cl.invAll ? invRows : invRows.slice(0, 8);
-    const invTable = !cl.imported ? '' : `<div class="table-wrap"><table class="t"><thead><tr><th>Criador</th><th>Recebe como</th><th>Nota de março</th><th>Ações</th></tr></thead><tbody>
-      ${invShown.map((r) => { const v = invOf(r); const tg = INV_TAG[v.st]; return `<tr class="${r.c.me ? 'sel' : ''}"><td><div class="row">${avatar(r.c.name, 'sm')}<div><b style="font-size:13px">${esc(r.c.name)}${r.c.me ? ' <span class="tag teal">Persona</span>' : ''}</b><div class="small muted">${esc(r.c.handle)} · ${brl(r.total)}</div></div></div></td><td class="small">${esc(r.c.me ? S().me.payType : 'MEI (nota fiscal)')}</td><td><span class="tag ${tg[0]}">${tg[1]}</span>${v.file || v.number || v.value ? '<div class="small">' + icon('file', 12) + ' ' + esc(v.file || 'arquivo') + (v.number ? ' · NF ' + esc(v.number) : '') + (v.value ? ' · valor ' + esc(v.value) : '') + '</div>' : ''}${r.waitInv ? '<div class="small muted">Aguardando NF: fora do lote</div>' : ''}${v.note ?'<div class="small muted">' + esc(v.note) + '</div>' : ''}</td><td>${v.st === 'enviada' ? '<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn btn-soft btn-sm" data-act="inv-approve" data-id="' + esc(r.id) + '">' + icon('check', 13) + ' Aprovar</button><button class="btn btn-ghost btn-sm" data-act="inv-refuse" data-id="' + esc(r.id) + '">Recusar</button></div>' : v.st === 'aprovada' ? '<button class="link small" data-act="inv-reopen" data-id="' + esc(r.id) + '">Reabrir análise</button>' : '<span class="small muted">' + (v.st === 'recusada' ? 'Aguardando nova nota' : 'Aguardando envio') + '</span>'}</td></tr>`; }).join('')}
-      </tbody></table></div>${invRows.length > 8 ? `<div style="padding:12px 16px;text-align:center"><button class="btn btn-ghost btn-sm" data-act="inv-more">${cl.invAll ? 'Mostrar só os 8 primeiros' : 'Ver todos os ' + fmt(invRows.length) + ' da amostra'}</button></div>` : ''}`;
-    const invPanel = `<div class="card" style="margin-bottom:18px" data-tour="ad-invoices"><div class="card-h"><h3>${icon('file', 17)} Documentos fiscais do lote</h3><button class="btn btn-soft btn-sm" data-act="inv-nudge">${icon('whatsapp', 14)} Cobrar pendentes no WhatsApp</button></div>
-      <div class="card-b stack">
-        <div class="notice sun">${icon('info', 18)}<div><b>Regra:</b> o pagamento de MEI e empresa só é liberado depois que a nota fiscal for aprovada. Notas pendentes ficam para o próximo lote.${cl.imported ? ' Hoje isso segura <b>' + brl(waitPay) + '</b> em comissões.' : ''}</div></div>
-        ${cl.imported ? `<div class="grid3"><div><div class="small muted">Recebem como MEI ou empresa</div><b>${fmt(meiN)}</b> <span class="small muted">(${pct(meiN, meiN + rpaN)})</span></div><div><div class="small muted">Pendentes e enviadas</div><b>${fmt(cnt.pendente)}</b> pendentes · <b>${fmt(cnt.enviada)}</b> enviadas</div><div><div class="small muted">Aprovadas e recusadas</div><b>${fmt(cnt.aprovada)}</b> aprovadas · <b>${fmt(cnt.recusada)}</b> recusadas</div></div>` : '<p class="small muted">Importe as vendas (passo 1) para ver quem recebe como MEI ou empresa neste fechamento.</p>'}
-        ${invTable}
-        ${cl.imported ? `<div class="row small" style="gap:8px;flex-wrap:wrap"><span class="tag leaf">${icon('check', 12)} RPA gerado automaticamente</span><span>${fmt(rpaN)} criadores recebem por RPA${!isMeiRow(M.rows.find((r) => r.c.me) || { c: { me: false, id: 1 } }) ? ', inclusive a Bruna' : ''}: a Nissei emite o RPA, sem nota fiscal.</span></div>` : ''}
-        <div class="row small" style="gap:8px;flex-wrap:wrap"><span class="tag teal">${icon('shield', 12)} Contratação digital</span><span><b>${fmt(termsN)}</b> criadores com termo de adesão aceito no cadastro (100%), sem contrato manual.</span></div>
-      </div></div>`;
-
     // ---- tabela por criador
     const show = M.rows.filter((r, i) => i < cl.limit || (r.flag && cl.hold[r.id] === undefined));
-    const status = (r) => r.held ? '<span class="tag coral">Retida</span>' : r.waitInv ? '<span class="tag sun">Aguardando NF</span>' : r.carry ? '<span class="tag">Acumula (abaixo de ' + brl0(MIN_PAY) + ')</span>' : cl.paid ? '<span class="tag leaf">Paga</span>' : cl.approved ? '<span class="tag teal">Aprovada</span>' : '<span class="tag sun">A pagar</span>';
+    const status = (r) => r.held ? '<span class="tag coral">Retida</span>' : r.carry ? '<span class="tag">Acumula (abaixo de ' + brl0(MIN_PAY) + ')</span>' : cl.paid ? '<span class="tag leaf">Paga</span>' : cl.approved ? '<span class="tag teal">Aprovada</span>' : '<span class="tag sun">A pagar</span>';
     const table = !cl.imported ? `<div class="empty"><div class="ic">${icon('cart', 30)}</div><b>Nenhuma venda importada ainda</b><p class="small">Execute o passo 1 para trazer os pedidos com cupom do e-commerce.</p></div>` : `<div class="table-wrap"><table class="t"><thead><tr><th>Criador</th><th>Cupom</th><th class="ad-num">Pedidos</th><th class="ad-num">Vendas ${cl.applied ? 'líquidas' : 'brutas'}</th><th class="ad-num">Comissão</th><th class="ad-num">Bônus nível</th><th class="ad-num">Total</th><th>Situação</th></tr></thead><tbody>
       ${show.map((r) => `<tr class="${r.c.me ? 'sel' : ''}"><td><div class="row">${avatar(r.c.name, 'sm')}<div><b style="font-size:13px">${esc(r.c.name)}${r.c.me ? ' <span class="tag teal">Persona</span>' : ''}</b><div class="small muted">${esc(r.c.handle)} · ${esc(r.lv)}</div>${r.flag ? '<div class="small" style="color:var(--coral);font-weight:700">' + icon('alert', 12) + ' Muitos pedidos para o engajamento (' + String(r.c.engagement).replace('.', ',') + '%)</div>' : ''}</div></div></td><td><code>${esc(r.c.coupon || '')}</code></td><td class="ad-num">${fmt(r.orders)}</td><td class="ad-num">${brl(r.net)}</td><td class="ad-num">${brl(r.base)}</td><td class="ad-num">${r.bonus ? brl(r.bonus) : '—'}</td><td class="ad-num"><b>${brl(r.total)}</b></td>
         <td>${r.flag && cl.hold[r.id] === undefined ? '<div class="row" style="gap:6px"><button class="btn btn-danger btn-sm" data-act="cl-hold" data-id="' + r.id + '" data-v="1">Reter</button><button class="btn btn-ghost btn-sm" data-act="cl-hold" data-id="' + r.id + '" data-v="0">Liberar</button></div>' : status(r) + (r.flag && !cl.paid ? ' <button class="link small" data-act="cl-hold" data-id="' + r.id + '" data-v="' + (r.held ? '0' : '1') + '">' + (r.held ? 'Liberar' : 'Reter') + '</button>' : '')}</td></tr>`).join('')}
@@ -413,12 +359,11 @@
     const kp = `<div class="kpis">${kpi('Vendas ' + (cl.applied ? 'líquidas' : 'brutas'), cl.imported ? brl0(cl.applied ? T.net : T.gross) : '—', cl.imported ? fmt(T.orders) + ' pedidos com cupom' : 'Importe as vendas para começar', 'cart')}
       ${kpi('Cancelamentos e devoluções', cl.applied ? brl0(T.gross - T.net) : '—', cl.applied ? pct(T.gross - T.net, T.gross) + ' das vendas brutas' : 'Passo 2 do fechamento', 'x', cl.applied)}
       ${kpi('Comissão a pagar', cl.imported ? brl(T.payable) : '—', cl.imported ? 'Taxa média de ' + dec(T.eff) + '% sobre as vendas' : '', 'wallet')}
-      ${kpi('Criadores a pagar', cl.imported ? fmt(T.payCount) : '—', cl.imported ? (T.carryCount ? fmt(T.carryCount) + ' acumulam para abril (mínimo ' + brl0(MIN_PAY) + ')' : 'Todos acima do mínimo') + (T.heldCount ? ' · ' + T.heldCount + ' retido(s)' : '') + (T.waitInvCount ? ' · ' + fmt(T.waitInvCount) + ' aguardando nota fiscal (' + brl0(T.waitInv) + ')' : '') : '', 'users')}</div>`;
+      ${kpi('Criadores a pagar', cl.imported ? fmt(T.payCount) : '—', cl.imported ? (T.carryCount ? fmt(T.carryCount) + ' acumulam para abril (mínimo ' + brl0(MIN_PAY) + ')' : 'Todos acima do mínimo') + (T.heldCount ? ' · ' + T.heldCount + ' retido(s)' : '') : '', 'users')}</div>`;
 
     return `<div class="page">${pageH('Vendas e comissões', 'Fechamento de março: as vendas vêm do e-commerce, as taxas por categoria são da Nissei e o pagamento sai em um lote por mês.', '<button class="btn btn-ghost" data-act="meds-why">' + icon('shield', 15) + ' Regra de medicamentos</button>')}
       ${kp}
       <div class="card" data-tour="ad-closing" style="margin-bottom:18px"><div class="card-h"><h3>${icon('calendar', 17)} Fechamento de março/2027 (simulação de 01/04)</h3>${cl.paid ? '<span class="tag leaf">Simulação concluída</span>' : '<span class="tag sun">Simulação</span>'}</div><div class="card-b"><div class="notice sun" style="margin-bottom:14px">${icon('info', 18)}<div><b>Simulação:</b> o fechamento real roda em 01/04, depois do prazo de devolução. Hoje (13/03) as vendas de março ainda estão abertas; este passo a passo mostra como o fechamento será feito. O pagamento está previsto para 10/04.</div></div>${stepper}${panel}</div></div>
-      ${invPanel}
       <div class="card" style="margin-bottom:18px"><div class="card-h"><h3>${icon('users', 17)} Comissão por criador</h3><span class="small muted">Linhas: amostra da base, com os maiores valores primeiro. Totais e contagens já consideram toda a base. Pagamento mínimo de ${brl0(MIN_PAY)}: abaixo disso a comissão acumula.</span></div>${table}</div>
       <div class="cols" style="margin-bottom:18px">
         <div class="card" data-tour="ad-rates"><div class="card-h"><h3>${icon('percent', 17)} Regras de comissão por categoria ${App.phase(2)}</h3><button class="btn btn-ghost btn-sm" data-act="rates-reset">${icon('refresh', 14)} Restaurar padrão</button></div>

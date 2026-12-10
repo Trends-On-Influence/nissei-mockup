@@ -14,7 +14,7 @@
     me: {
       name: 'Bruna Takeda', first: 'Bruna', email: 'bruna.takeda@email.com', phone: '(41) 99634-2187', doc: '***.482.109-**',
       uf: 'PR', city: 'Curitiba', niches: ['Skincare', 'Beleza'], ig: '@bruna.takeda', tiktok: '@brunatakeda', igFollowers: 18400, ttFollowers: 32100,
-      coupon: 'BRUNA10', pix: 'bruna.takeda@email.com', payType: 'Pessoa física (RPA)', points: 2380, lifetime: VC.creators[0].lifetime,
+      coupon: 'BRUNA10', pix: 'bruna.takeda@email.com', payType: 'Pix', points: 2380, lifetime: VC.creators[0].lifetime,
       consent: { email: true, whatsapp: true, partners: false },
     },
     joined: ['k1'],
@@ -25,7 +25,6 @@
       { id: 'p1', campaign: 'k1', url: 'https://instagram.com/reel/bruna-protetor', net: 'Instagram', format: 'Reels', date: '06/03', status: 'validado' },
       { id: 'p2', campaign: 'k1', url: 'https://tiktok.com/@brunatakeda/video/agua-micelar', net: 'TikTok', format: 'Vídeo', date: '10/03', status: 'registrado' },
     ],
-    invoices: { 'Fevereiro/2027': { status: 'dispensada', note: 'RPA emitido pela Nissei' } },
     academy: { a1: true, a2: true, a3: true },
     onboarding: { video: true, firstPost: true, firstSale: true, profile: false },
     campaigns: clone(VC.CAMPAIGNS),
@@ -48,6 +47,9 @@
   let S;
   try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(STORE_KEY) || '{}')); } catch (e) { S = defaults(); }
   const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) { /* modo privado */ } };
+
+  if (S.me) S.me.payType = 'Pix';
+  (S.statements || []).forEach((st) => { if (st.status === 'aguardando NF') { st.status = 'aguardando pagamento'; st.paid = 'previsto 10/04 via Pix'; } });
 
   // ---------------------------------------------------------------- utils
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

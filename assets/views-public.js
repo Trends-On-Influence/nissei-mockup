@@ -167,7 +167,6 @@
         <div class="pub-faq">
           <details><summary>Quem pode participar?</summary><p>Criadores de conteúdo com perfil público no Instagram ou no TikTok, a partir de 1 mil seguidores, maiores de 18 anos, das praças onde a Nissei atua (hoje ${Object.keys(VC.UF).map((u) => esc(VC.UF[u].n)).join(', ')}). Todo cadastro passa por uma análise rápida.</p></details>
           <details><summary>Quando eu recebo?</summary><p>No fim de cada mês a plataforma calcula sua comissão automaticamente, a partir das vendas feitas com o seu cupom. As vendas ficam pendentes por ${RETURN_DAYS} dias por causa do prazo de devolução, e o pagamento sai por Pix até o dia ${PAY_DAY} do mês seguinte.</p></details>
-          <details><summary>Preciso de CNPJ?</summary><p>Não. Você pode receber como pessoa física (RPA). Se já tem MEI, também pode receber emitindo nota fiscal. Você escolhe no cadastro.</p></details>
           <details><summary>Posso divulgar medicamentos?</summary><p>Não. Medicamentos ficam fora do programa, porque a publicidade deles é regulada pela ANVISA (RDC 96/2008) e pelo CONAR. Todo conteúdo precisa trazer a sinalização #publi.</p></details>
           <details><summary>Quanto custa participar?</summary><p>Nada. O cadastro e o cupom são gratuitos. Algumas campanhas também enviam produtos para quem for selecionado.</p></details>
           <details><summary>Como funciona o cupom?</summary><p>Cada creator recebe um cupom próprio. Quando alguém compra no e-commerce da Nissei usando o seu cupom, a venda é atribuída a você e vira comissão.</p></details>
@@ -196,7 +195,7 @@
     instagram: { name: 'Instagram', handle: '@gabiribeiro.skin', followers: 15600 },
     tiktok: { name: 'TikTok', handle: '@gabiribeiro', followers: 9400 },
   };
-  const blank = () => ({ via: '', name: '', email: '', phone: '', cpf: '', uf: '', city: '', handle: '', followers: '', niches: [], video: '', pix: '', payType: '', rules: false, lgpd: false, wpp: false });
+  const blank = () => ({ via: '', name: '', email: '', phone: '', cpf: '', uf: '', city: '', handle: '', followers: '', niches: [], video: '', pix: '', payType: 'Pix', rules: false, lgpd: false, wpp: false });
   const ensureSignup = () => {
     const s = S();
     if (!s.signup || s.signup.done) s.signup = { step: 0, done: false, data: blank() };
@@ -218,7 +217,7 @@
       return !String(d[k] || '').trim();
     }),
     (d) => ['handle', 'followers', 'niches'].filter((k) => (k === 'niches' ? !d.niches.length : !String(d[k] || '').trim())),
-    (d) => ['pix', 'payType'].filter((k) => !String(d[k] || '').trim()),
+    (d) => ['pix'].filter((k) => !String(d[k] || '').trim()),
     (d) => ['rules', 'lgpd', 'wpp'].filter((k) => !d[k]),
   ];
 
@@ -255,7 +254,7 @@
       Object.assign(d, {
         via: d.via || 'instagram', name: 'Gabriela Ribeiro', email: 'gabriela.ribeiro@email.com', phone: '(41) 99871-3320', cpf: '392.481.077-05',
         uf: 'PR', city: 'Curitiba', handle: d.handle || SOCIAL.instagram.handle, followers: d.followers || String(SOCIAL.instagram.followers),
-        niches: ['Skincare', 'Lifestyle'], video: 'instagram.com/gabiribeiro.skin/reels', pix: 'gabriela.ribeiro@email.com', payType: 'Pessoa física (RPA)', rules: true, lgpd: true, wpp: true,
+        niches: ['Skincare', 'Lifestyle'], video: 'instagram.com/gabiribeiro.skin/reels', pix: 'gabriela.ribeiro@email.com', payType: 'Pix', rules: true, lgpd: true, wpp: true,
       });
       save(); render(); toast('Exemplo preenchido. É só avançar.', 'sparkles');
     });
@@ -307,11 +306,7 @@
       <div class="notice leaf">${icon('users', 18)}<div>O programa é voltado a nano e microinfluenciadores, ou seja, perfis a partir de 1 mil seguidores.</div></div></div>`;
     if (su.step === 3) body = `<div class="stack">
       ${inp('pix', 'Chave Pix', 'CPF, e-mail, celular ou chave aleatória', 'text', 'A comissão do mês cai nesta chave.')}
-      <div class="field"><label>Como você vai receber?</label><div class="stack-sm" name="payType">
-        ${[['Pessoa física (RPA)', 'Sem CNPJ. Emitimos o recibo de pagamento autônomo (RPA) e descontamos os impostos devidos.'], ['MEI ou empresa (nota fiscal)', 'Você emite uma nota fiscal para a Nissei a cada fechamento.']]
-          .map(([v, t]) => `<div class="pub-opt ${d.payType === v ? 'on' : ''}" data-act="sf-pay" data-v="${esc(v)}" role="radio" aria-checked="${d.payType === v}" tabindex="0"><span style="margin-top:2px">${icon(d.payType === v ? 'checkCircle' : 'wallet', 18)}</span><div><b>${esc(v)}</b><div class="small muted">${esc(t)}</div></div></div>`).join('')}
-      </div></div>
-      <div class="notice">${icon('info', 18)}<div>O pagamento sai por Pix até o dia ${PAY_DAY} do mês seguinte. Vendas ficam pendentes por ${RETURN_DAYS} dias por causa do prazo de devolução. Confirmaremos a forma fiscal com o financeiro da Nissei.</div></div></div>`;
+      <div class="notice">${icon('info', 18)}<div>O pagamento sai por Pix até o dia ${PAY_DAY} do mês seguinte. Vendas ficam pendentes por ${RETURN_DAYS} dias por causa do prazo de devolução.</div></div></div>`;
     if (su.step === 4) body = `<div class="stack">
       <div class="notice sun">${icon('alert', 18)}<div><b>Regras de publicidade.</b> Todo conteúdo precisa trazer a sinalização <b>#publi</b>. Medicamentos ficam fora do programa e não podem ser divulgados (ANVISA, RDC 96/2008, e CONAR).</div></div>
       <label class="check"><input type="checkbox" name="rules" ${d.rules ? 'checked' : ''} data-change="sf-check"> <span>Li e aceito as regras de publicidade do programa: uso de #publi e nenhuma divulgação de medicamentos. <b>(obrigatório)</b></span></label>

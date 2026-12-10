@@ -77,8 +77,6 @@
   };
   const joinReqs = () => { S().joinReq = S().joinReq || {}; return S().joinReq; };
   const myPosts = () => { if (!Array.isArray(S().myPosts)) S().myPosts = []; return S().myPosts; };
-  const invoices = () => { S().invoices = S().invoices || {}; return S().invoices; };
-  const isMei = () => !/^Pessoa f/i.test(String((S().me && S().me.payType) || ''));
   const clearDecision = (c) => {
     const id = App.myCreator && App.myCreator() ? App.myCreator().id : null; if (!id) return;
     if (S().partDecisions && S().partDecisions[c.id]) delete S().partDecisions[c.id][id];
@@ -97,7 +95,7 @@
   const marStmt = () => statuses().find((x) => /^Mar/.test(x.m)) || null;
   const marInfo = (mo) => {
     const st = marStmt(); const status = st && st.status ? st.status : 'em apuração';
-    const wait = status === 'aguardando NF';
+    const wait = status === 'aguardando pagamento';
     const closed = status === 'paga' || status === 'acumulada' || wait;
     const dm = st && /\d{1,2}\/\d{2}/.exec(String(st.paid || '')); const when = dm ? dm[0] : '10/04';
     const comm = closed ? (Number(st.comm) || 0) + (Number(st.bonus) || 0) : mo.comm;
@@ -203,14 +201,14 @@
     on('ob-post', () => { ob().firstPost = true; save(); render(); toast('Ótimo! A Nissei confere o post pela hashtag e pela marcação.', 'video'); });
     return `<div class="page">
       <section class="welcome">
-        <div style="position:relative;z-index:1"><h1>Olá, ${esc(me.first || me.name)}!</h1><p>${mi.paid ? 'A comissão de março foi paga em ' + mi.when + '. Cada pedido feito com o seu cupom vira comissão.' : mi.wait ? 'Comissão de março aprovada, aguardando aprovação da nota fiscal. O pagamento sai logo depois.' : mi.acc ? 'A comissão de março ficou acumulada para abril. Cada pedido feito com o seu cupom vira comissão.' : 'Março está em apuração. Cada pedido feito com o seu cupom vira comissão.'}</p>
-          <div class="meta"><div><b>${brl(mi.comm)}</b><span>${mi.paid ? 'comissão de março, paga em ' + mi.when : mi.wait ? 'comissão de março, aguardando NF' : mi.acc ? 'comissão de março, acumulada' : 'comissão estimada em março'}</span></div><div><b>${lv.name}</b><span>${lv.next ? 'faltam ' + brl0(lv.toNext) + ' para ' + lv.next : 'nível máximo'}</span></div><div><b>${pos ? '#' + pos : '-'}</b><span>no ranking do Brasil</span></div></div></div>
+        <div style="position:relative;z-index:1"><h1>Olá, ${esc(me.first || me.name)}!</h1><p>${mi.paid ? 'A comissão de março foi paga em ' + mi.when + '. Cada pedido feito com o seu cupom vira comissão.' : mi.wait ? 'Comissão de março aprovada, aguardando pagamento.' : mi.acc ? 'A comissão de março ficou acumulada para abril. Cada pedido feito com o seu cupom vira comissão.' : 'Março está em apuração. Cada pedido feito com o seu cupom vira comissão.'}</p>
+          <div class="meta"><div><b>${brl(mi.comm)}</b><span>${mi.paid ? 'comissão de março, paga em ' + mi.when : mi.wait ? 'comissão de março, aguardando pagamento' : mi.acc ? 'comissão de março, acumulada' : 'comissão estimada em março'}</span></div><div><b>${lv.name}</b><span>${lv.next ? 'faltam ' + brl0(lv.toNext) + ' para ' + lv.next : 'nível máximo'}</span></div><div><b>${pos ? '#' + pos : '-'}</b><span>no ranking do Brasil</span></div></div></div>
         <button class="btn btn-leaf" data-go="/app/campanhas" style="position:relative;z-index:1">${icon('megaphone', 16)} Ver campanhas</button>
       </section>
       <div class="kpis" style="margin-top:20px">
         ${kpi('Vendas pelo cupom', brl0(mo.sales), 'em março, sem cancelados', 'cart')}
         ${kpi('Pedidos', fmt(mo.n), mo.canc ? mo.canc + ' cancelado' + (mo.canc > 1 ? 's' : '') : 'nenhum cancelado', 'package')}
-        ${mi.closed ? kpi(mi.paid ? 'Comissão paga' : mi.wait ? 'Aguardando nota fiscal' : 'Comissão acumulada', brl(mi.comm), mi.paid ? 'paga em ' + mi.when + ' via Pix' : mi.wait ? 'aprovada, falta aprovar a nota' : 'acumulada para abril', 'wallet') : kpi('Comissão estimada', brl(mo.comm), brl(mo.ok) + ' liberada · ' + brl(mo.pend) + ' no prazo de devolução', 'wallet')}
+        ${mi.closed ? kpi(mi.paid ? 'Comissão paga' : mi.wait ? 'Aguardando pagamento' : 'Comissão acumulada', brl(mi.comm), mi.paid ? 'paga em ' + mi.when + ' via Pix' : mi.wait ? 'aprovada, aguardando pagamento' : 'acumulada para abril', 'wallet') : kpi('Comissão estimada', brl(mo.comm), brl(mo.ok) + ' liberada · ' + brl(mo.pend) + ' no prazo de devolução', 'wallet')}
         ${kpi('Posição no ranking', pos ? '#' + pos : '-', posUf ? '#' + posUf + ' em ' + esc(VC.UF[me.uf] ? VC.UF[me.uf].n : me.uf) : '', 'trophy')}
       </div>
       <div class="cols">
@@ -435,40 +433,10 @@
     const cur = rows2.find((s) => s.status === 'em apuração');
     const stTag = (s) => s === 'aprovada' ? '<span class="tag leaf">Aprovada</span>' : s === 'cancelada' ? '<span class="tag coral">Cancelada</span>' : '<span class="tag sun">' + icon('clock', 12) + ' Pendente</span>';
     on('edit-pix', () => go('/app/perfil?tab=recebimento'));
-    const fiscal = statuses().map((s) => { const m = s.m; const closing = /^Mar/.test(m); const cur2 = closing ? marInfo(mo) : null; const val = closing ? cur2.comm : (Number(s.comm) || 0) + (Number(s.bonus) || 0); const rec = invoices()[m] || { status: closing ? 'pendente' : 'dispensada' }; return { m, val, rec, closing }; });
-    on('nf-open', (el) => {
-      const f = fiscal.find((x) => x.m === el.dataset.m); if (!f) return;
-      if (f.closing && !mi.closed) { toast('A nota de março só pode ser enviada depois do fechamento (01/04).', 'info'); return; }
-      modal(modalH('Enviar nota fiscal', esc(f.m)) + `<div class="modal-b stack">
-        <div class="field"><label>Arquivo da nota (PDF ou XML)</label><input class="input" type="file" id="nf-file" accept=".pdf,.xml,application/pdf,text/xml"></div>
-        <div class="grid2"><div class="field"><label>Número da nota</label><input class="input" id="nf-num" inputmode="numeric" placeholder="Ex.: 1042"></div>
-        <div class="field"><label>Valor (R$)</label><input class="input" id="nf-val" value="${esc(f.val.toFixed(2).replace('.', ','))}"></div></div>
-        <div class="notice">${icon('info', 18)}<div class="small">Emita no CNPJ do MEI ou da empresa, com a descrição do serviço: <b>divulgação de produtos Nissei (marketing de influência)</b>. O valor deve ser o da comissão do mês. O pagamento acontece só depois da aprovação da nota.</div></div></div>
-        <div class="modal-f"><button class="btn btn-ghost" data-act="close-modal">Cancelar</button><button class="btn btn-primary" data-act="nf-send" data-m="${esc(f.m)}">${icon('upload', 15)} Enviar nota</button></div>`);
-    });
-    on('nf-send', (el) => {
-      if (/^Mar/.test(el.dataset.m) && !mi.closed) return;
-      const fi = document.getElementById('nf-file'); const nu = document.getElementById('nf-num'); const va = document.getElementById('nf-val');
-      const file = fi && fi.files && fi.files[0]; let bad = false;
-      if (!file) { if (fi) fi.classList.add('err'); bad = true; } else fi.classList.remove('err');
-      if (!nu || !nu.value.trim()) { if (nu) nu.classList.add('err'); bad = true; } else nu.classList.remove('err');
-      if (bad) { toast('Escolha o arquivo e informe o número da nota', 'alert'); return; }
-      invoices()[el.dataset.m] = { status: 'enviada', file: file.name, number: nu.value.trim(), value: va ? va.value.trim() : '' };
-      App.notify({ icon: 'file', tone: 'teal', title: 'Nota fiscal enviada: ' + el.dataset.m, text: 'A Nissei analisa e libera o pagamento', go: '/app/vendas' });
-      save(); closeModal(); render(); toast('Nota fiscal enviada. A Nissei confere e libera o pagamento.', 'upload');
-    });
-    const INV_ST = { pendente: ['Pendente', 'sun'], enviada: ['Enviada, em análise', 'teal'], aprovada: ['Aprovada', 'leaf'], recusada: ['Recusada', 'coral'], dispensada: ['Dispensada', ''] };
-    const fiscalCard = `<div class="card"><div class="card-h"><h3>${icon('file', 17)} Documento fiscal</h3></div><div class="card-b stack">
-      ${fiscal.map((f) => { const r = f.rec; const t = INV_ST[r.status] || INV_ST.pendente;
-        if (!isMei()) return `<div class="row-between" style="flex-wrap:wrap;gap:8px"><div><b>${esc(f.m)}</b><div class="small muted">RPA emitido pela Nissei, nada a enviar.</div></div><span class="tag leaf">${icon('checkCircle', 12)} Sem pendência</span></div>`;
-        if (f.closing && !mi.closed) return `<div class="row-between" style="flex-wrap:wrap;gap:8px"><div><b>${esc(f.m)}</b> <span class="tag">Aguardando fechamento (01/04)</span><div class="small muted">A nota fica disponível para envio depois do fechamento do mês.</div></div></div>`;
-        return `<div class="row-between" style="flex-wrap:wrap;gap:8px"><div><b>${esc(f.m)}</b> <span class="tag ${t[1]}">${t[0]}</span><div class="small muted">Comissão do mês: ${brl(f.val)}${r.file ? ' · arquivo ' + esc(r.file) : ''}${r.note ? ' · ' + esc(r.note) : ''}</div></div>${r.status === 'pendente' || r.status === 'recusada' ? '<button class="btn btn-primary btn-sm" data-act="nf-open" data-m="' + esc(f.m) + '">' + icon('upload', 14) + ' Enviar nota fiscal</button>' : ''}</div>`; }).join('')}
-      ${isMei() ? `<div class="notice">${icon('info', 18)}<div class="small"><b>Como emitir:</b> use o CNPJ do seu MEI ou da empresa, descreva o serviço como divulgação de produtos Nissei e informe o valor da comissão do mês. A Nissei só paga depois de aprovar a nota.</div></div>` : ''}
-      <div class="small muted">${isMei() ? 'Prefere receber como pessoa física, com RPA emitido pela Nissei? Mude a modalidade em' : 'Tem MEI e prefere emitir nota fiscal? Troque a modalidade para MEI em'} <a class="link" data-go="/app/perfil?tab=recebimento">Perfil, Recebimento</a>.</div></div></div>`;
     on('export-ext', () => toast('Extrato de março enviado para o seu e-mail em PDF.', 'mail'));
     return `<div class="page">${pageH('Vendas e comissões', 'Tudo que o seu cupom vendeu, calculado a partir dos pedidos do e-commerce da Nissei.', '<button class="btn btn-ghost" data-act="export-ext">' + icon('download', 16) + ' Extrato em PDF</button>')}
       <div class="card card-pad" data-tour="cr-earnings" style="margin-bottom:18px;background:linear-gradient(120deg,var(--teal-900),var(--teal));color:#fff;border:0">
-        <div class="row-between" style="flex-wrap:wrap;gap:16px"><div><div class="small" style="color:#cfe0f3">Março/2027 · ${mi.paid ? 'paga em ' + esc(mi.when) : mi.wait ? 'aguardando nota fiscal' : mi.acc ? 'acumulada para abril' : 'em apuração'}</div><div style="font-size:34px;font-weight:800;margin:4px 0" class="money">${brl(mi.comm)}</div><div class="small" style="color:#cfe0f3">${mi.paid ? 'comissão paga em ' + esc(mi.when) + ' via Pix' : mi.wait ? 'Comissão aprovada, aguardando aprovação da nota fiscal' : mi.acc ? 'comissão acumulada para o próximo pagamento' : 'comissão estimada · pagamento previsto ' + esc(cur && cur.paid ? String(cur.paid).replace(/^previsto\s*/, '') : '10/04') + ' via Pix'}</div></div>
+        <div class="row-between" style="flex-wrap:wrap;gap:16px"><div><div class="small" style="color:#cfe0f3">Março/2027 · ${mi.paid ? 'paga em ' + esc(mi.when) : mi.wait ? 'aguardando pagamento' : mi.acc ? 'acumulada para abril' : 'em apuração'}</div><div style="font-size:34px;font-weight:800;margin:4px 0" class="money">${brl(mi.comm)}</div><div class="small" style="color:#cfe0f3">${mi.paid ? 'comissão paga em ' + esc(mi.when) + ' via Pix' : mi.wait ? 'Comissão aprovada, aguardando pagamento' : mi.acc ? 'comissão acumulada para o próximo pagamento' : 'comissão estimada · pagamento previsto ' + esc(cur && cur.paid ? String(cur.paid).replace(/^previsto\s*/, '') : '10/04') + ' via Pix'}</div></div>
           <div class="row" style="gap:26px;flex-wrap:wrap"><div><b style="font-size:20px" class="money">${brl0(mo.sales)}</b><div class="small" style="color:#cfe0f3">vendas pelo cupom</div></div><div><b style="font-size:20px">${fmt(mo.n)}</b><div class="small" style="color:#cfe0f3">pedidos válidos</div></div><div><b style="font-size:20px" class="money">${brl(mo.ok)}</b><div class="small" style="color:#cfe0f3">já liberada</div></div><div><b style="font-size:20px" class="money">${brl(mo.pend)}</b><div class="small" style="color:#cfe0f3">no prazo de devolução</div></div></div></div></div>
       <div class="cols">
         <div class="stack">
@@ -485,13 +453,12 @@
             </tbody></table></div></div>
         </div>
         <div class="stack">
-          ${fiscalCard}
           <div class="card card-pad"><b class="row">${icon('percent', 17)} Como a comissão é calculada</b>
             <p class="small muted" style="margin:8px 0 12px">Valor do pedido x (taxa da categoria + bônus do seu nível ${esc(lv.name)}${b ? ', +' + b + ' p.p.' : ''}).</p>
             ${sample ? `<div class="notice">${icon('info', 18)}<div class="small">Exemplo, pedido ${esc(sample.id)}: ${brl(sample.value)} em ${esc(catName(sample.cat))}<br>${brl(sample.value)} x (${rateOf(sample.cat)}% + ${b} p.p.) = <b>${brl(commOf(sample, b))}</b></div></div>` : ''}
             <div class="stack-sm small" style="margin-top:12px">${(S().categories || []).map((cat) => `<div class="row-between"><span>${esc(cat.name)}</span>${cat.blocked ? '<span class="tag coral">' + icon('lock', 11) + ' fora do programa</span>' : '<b>' + cat.rate + '% + ' + b + ' p.p.</b>'}</div>`).join('')}</div></div>
           <div class="card card-pad"><b class="row">${icon('wallet', 17)} Recebimento</b>
-            <dl class="kv" style="grid-template-columns:90px 1fr;margin:12px 0"><dt>Chave Pix</dt><dd style="word-break:break-all">${esc(me.pix || 'não informada')}</dd><dt>Modalidade</dt><dd>${esc(me.payType || 'não informada')}</dd><dt>Prazo</dt><dd>Todo dia 10, com o mês anterior fechado</dd></dl>
+            <dl class="kv" style="grid-template-columns:90px 1fr;margin:12px 0"><dt>Chave Pix</dt><dd style="word-break:break-all">${esc(me.pix || 'não informada')}</dd><dt>Modalidade</dt><dd>Pix</dd><dt>Prazo</dt><dd>Todo dia 10, com o mês anterior fechado</dd></dl>
             <button class="btn btn-ghost btn-sm" data-act="edit-pix">${icon('pencil', 14)} Alterar dados</button></div>
         </div>
       </div></div>`;
@@ -677,8 +644,7 @@
         <div class="notice">${icon('info', 18)}<div>Usamos a conexão só para ler seguidores, engajamento e os posts com a sua hashtag. Nunca publicamos nada por você. <button class="link" data-act="sync-net">Atualizar métricas agora</button></div></div></div>`,
       recebimento: `<div class="card card-pad stack"><div class="notice">${icon('wallet', 18)}<div>As comissões são pagas todo dia 10, por Pix, com o mês anterior já fechado.</div></div>
         <div class="grid2"><div class="field"><label>Chave Pix</label><input class="input" id="pf-pix" value="${esc(me.pix || '')}"></div>
-        <div class="field"><label>Modalidade</label><select class="select" id="pf-pay">${['Pessoa física (RPA)', 'MEI ou empresa (nota fiscal)'].map((t) => `<option ${t === me.payType || (t.indexOf('MEI') === 0 && /^MEI/.test(me.payType || '')) ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
-        <p class="small muted">Pessoa física recebe por RPA, com retenção de impostos. MEI emite nota fiscal para a Nissei.</p>
+        <div class="field"><label>Forma de recebimento</label><select class="select" id="pf-pay"><option>Pix</option></select></div></div>
         <div class="row" style="justify-content:flex-end"><button class="btn btn-primary" data-act="save-pay">Salvar recebimento</button></div></div>`,
       privacidade: `<div class="stack"><div class="card card-pad stack">
         <label class="check"><input type="checkbox" data-change="consent" data-k="whatsapp" ${me.consent.whatsapp ? 'checked' : ''}><span><b>WhatsApp</b><br><span class="small muted">Briefing, cupom, lembretes de entrega e avisos de pagamento.</span></span></label>
