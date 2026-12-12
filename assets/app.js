@@ -89,7 +89,9 @@
   const routes = [];
   const route = (pattern, opts, fn) => {
     const keys = []; const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, key) => { keys.push(key); return '([^/]+)'; }) + '$');
-    routes.push({ pattern, re, keys, opts, fn });
+    const previous = routes.findIndex((r) => r.pattern === pattern);
+    const entry = { pattern, re, keys, opts, fn };
+    if (previous >= 0) routes[previous] = entry; else routes.push(entry);
   };
   const parse = () => {
     const raw = (location.hash || '#/').slice(1);
@@ -97,7 +99,7 @@
     const q = {}; new URLSearchParams(qs || '').forEach((v, key) => { q[key] = v; });
     return { path: path || '/', q };
   };
-  const go = (path) => { if (('#' + path) === location.hash) render(); else location.hash = path; };
+  const go = (path) => { closeModal(); closeDrawer(); if (('#' + path) === location.hash) render(); else location.hash = path; };
 
   // ---------------------------------------------------------------- ações (delegação)
   let acts = {};
@@ -154,9 +156,10 @@
   // ---------------------------------------------------------------- shells
   const demobar = (group) => `
     <div class="demobar" role="banner">
-      <div class="brand"><i class="dot"></i><span>Mockup interativo <small>· Nissei Creators × TrendsOn</small></span></div>
+      <div class="brand"><i class="dot"></i><span>Mockup interativo <small>· Nissei × TrendsOn</small></span></div>
       <div class="seg" role="tablist" aria-label="Trocar visão">
         <button class="${group === 'public' ? 'on' : ''}" data-go="/">${icon('smartphone', 15)}<span>Site público</span></button>
+        <button class="${group === 'affiliate' ? 'on' : ''}" data-go="/afiliado">${icon('link', 15)}<span>Afiliado</span></button>
         <button class="${group === 'creator' ? 'on' : ''}" data-go="/app">${icon('user', 15)}<span>Criador</span></button>
         <button class="${group === 'admin' ? 'on' : ''}" data-go="/admin">${icon('dashboard', 15)}<span>Nissei</span></button>
       </div>
@@ -218,7 +221,7 @@
     </div>`;
   };
 
-  const OPS = [['afiliados', 'Afiliados (comissão)'], ['permutados', 'Permutados'], ['ugc', 'UGC']];
+  const OPS = [['afiliados', 'Afiliados'], ['creators', 'Creators'], ['permutados', 'Permutas'], ['ugc', 'UGC']];
   const adminShell = (cur, body) => {
     const pend = estimate(VC.creators.filter((c) => c.status === 'pendente' && !S.decisions[c.id]));
     const review = S.deliveries.filter((d) => d.stage === 'Em revisão').length;
@@ -228,11 +231,17 @@
         <div class="logo">${brand('Painel Nissei')}</div>
         <nav class="nav" aria-label="Menu administrativo">
           ${navLink(cur, '/admin', 'dashboard', 'Visão geral')}
+          ${navLink(cur, '/admin/participantes', 'users', 'Participantes e grupos')}
+          ${navLink(cur, '/admin/regras', 'sliders', 'Regras comerciais')}
+          ${navLink(cur, '/admin/atribuicao', 'link', 'Atribuição e conflitos')}
+          ${navLink(cur, '/admin/catalogo', 'cart', 'Catálogo e ofertas')}
           ${navLink(cur, '/admin/cadastros', 'userCheck', 'Triagem de cadastros', 0, pend ? '<span class="count">' + pend + '</span>' : null)}
           ${navLink(cur, '/admin/criadores', 'users', 'Criadores e praças')}
           ${navLink(cur, '/admin/campanhas', 'megaphone', 'Campanhas')}
           ${navLink(cur, '/admin/comissoes', 'wallet', 'Vendas e comissões')}
           <div class="nav-g">Conteúdo e engajamento</div>
+          ${navLink(cur, '/admin/creators', 'video', 'Operação Creators')}
+          ${navLink(cur, '/admin/direitos', 'check', 'Direitos de uso')}
           ${navLink(cur, '/admin/entregas', 'kanban', 'Entregas (permutados)', 2, review ? '<span class="count">' + review + '</span>' : null)}
           ${navLink(cur, '/admin/conteudos', 'video', 'Conteúdos e IA', 2)}
           ${navLink(cur, '/admin/gamificacao', 'trophy', 'Ranking e prêmios', 2)}
@@ -248,7 +257,7 @@
           <div class="seg-mini ops" data-tour="ops" title="Operações separadas na mesma plataforma">${OPS.map(([v, l]) => `<button class="${S.op === v ? 'on' : ''}" data-act="set-op" data-op="${v}">${l}</button>`).join('')}</div>
           <div class="search input-icon">${icon('search', 16)}<input class="input" placeholder="Buscar criador, @, cupom ou cidade" data-input="admin-search" style="height:40px;background:#fff"></div>
           <div class="right">
-            <span class="tag leaf">${icon('checkCircle', 13)} E-commerce sincronizado</span>
+            <span class="tag sun">${icon('info', 13)} Integrações simuladas</span>
           </div>
         </header>
         ${body}
@@ -269,7 +278,8 @@
     const body = match.fn(params, q) || '';
     const shell = match.opts.shell;
     let html = demobar(match.opts.group || shell);
-    if (shell === 'creator') html += creatorShell(path, body);
+    if (shell === 'affiliate' && App.affiliateShell) html += App.affiliateShell(path, body);
+    else if (shell === 'creator') html += creatorShell(path, body);
     else if (shell === 'admin') html += adminShell(path, body);
     else html += body;
     const app = document.getElementById('app');
@@ -340,7 +350,7 @@
     'noop': () => {},
     'admin-search': (el) => { clearTimeout(window._ts); window._ts = setTimeout(() => go('/admin/criadores?s=' + encodeURIComponent(el.value)), 450); },
     'creator-search': (el) => { clearTimeout(window._ts); window._ts = setTimeout(() => go('/app/campanhas?q=' + encodeURIComponent(el.value)), 450); },
-    'set-op': (el) => { S.op = el.dataset.op; save(); const lbl = OPS.find((o) => o[0] === S.op)[1]; if (S.op === 'permutados') go('/admin/entregas'); else if (S.op === 'ugc') go('/admin/conteudos'); else render(); toast('Operação: ' + lbl, 'layers'); },
+    'set-op': (el) => { S.op = el.dataset.op; save(); const lbl = OPS.find((o) => o[0] === S.op)[1]; if (S.op === 'creators') go('/admin/creators'); else if (S.op === 'permutados') go('/admin/entregas'); else if (S.op === 'ugc') go('/admin/conteudos'); else render(); toast('Operação: ' + lbl, 'layers'); },
     'new-signup': () => { S.signup = null; save(); go('/cadastro'); },
     'menu': () => { const s = document.getElementById('side'); if (s) s.classList.toggle('open'); },
     'toggle-phases': () => { S.phases = !S.phases; save(); render(); toast(S.phases ? 'Etiquetas de fase visíveis (F1 · F2 · F3)' : 'Etiquetas de fase ocultas', 'eye'); },
