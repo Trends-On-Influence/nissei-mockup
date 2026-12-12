@@ -177,7 +177,7 @@
     return `<a href="#${path}" class="${active ? 'on' : ''}" data-go="${path}">${icon(ic)}<span>${label}</span>${extra || phase(f)}</a>`;
   };
 
-  const brand = (sub) => `<div class="brand-mark"><img class="bm-logo" src="assets/logo-nissei.png?v=2" alt="Nissei · mais que farmácia"><div><b class="bm-prog">Creators</b>${sub ? '<span>' + sub + '</span>' : ''}</div></div>`;
+  const brand = (sub) => `<div class="brand-mark"><img class="bm-logo" src="assets/logo-nissei.png?v=2" alt="Nissei · mais que farmácia"><div><b class="bm-prog">Programa</b>${sub ? '<span>' + sub + '</span>' : ''}</div></div>`;
 
   const creatorShell = (cur, body) => {
     const lv = level(S.me.lifetime);
@@ -188,7 +188,7 @@
         <div class="logo">${brand('Programa de afiliados')}</div>
         <nav class="nav" aria-label="Menu do criador">
           ${navLink(cur, '/app', 'home', 'Início')}
-          ${navLink(cur, '/app/campanhas', 'megaphone', 'Campanhas')}
+          ${navLink(cur, '/app/campanhas', 'megaphone', 'Campanhas Creators')}
           ${navLink(cur, '/app/cupom', 'tag', 'Meu cupom')}
           ${navLink(cur, '/app/vendas', 'wallet', 'Vendas e comissões')}
           ${navLink(cur, '/app/entregas', 'video', 'Minhas entregas', 2)}
@@ -235,8 +235,8 @@
           ${navLink(cur, '/admin/regras', 'sliders', 'Regras comerciais')}
           ${navLink(cur, '/admin/atribuicao', 'link', 'Atribuição e conflitos')}
           ${navLink(cur, '/admin/catalogo', 'cart', 'Catálogo e ofertas')}
-          ${navLink(cur, '/admin/cadastros', 'userCheck', 'Triagem de cadastros', 0, pend ? '<span class="count">' + pend + '</span>' : null)}
-          ${navLink(cur, '/admin/criadores', 'users', 'Criadores e praças')}
+          ${navLink(cur, '/admin/cadastros', 'userCheck', 'Triagem Creators', 0, pend ? '<span class="count">' + pend + '</span>' : null)}
+          ${navLink(cur, '/admin/criadores', 'users', 'Creators e praças')}
           ${navLink(cur, '/admin/campanhas', 'megaphone', 'Campanhas')}
           ${navLink(cur, '/admin/comissoes', 'wallet', 'Vendas e comissões')}
           <div class="nav-g">Conteúdo e engajamento</div>
@@ -287,7 +287,7 @@
     const y = window.scrollY;
     app.innerHTML = html;
     document.body.classList.toggle('no-phases', !S.phases);
-    document.title = (match.opts.title ? match.opts.title + ' · ' : '') + 'Nissei Creators · Mockup';
+    document.title = (match.opts.title ? match.opts.title + ' · ' : '') + 'Nissei · Mockup';
     afterFns.forEach((f) => f());
     if (samePage) window.scrollTo(0, y); else window.scrollTo(0, 0);
     current = path;

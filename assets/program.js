@@ -83,8 +83,9 @@
     if(o.lines.some(x=>!eligible(p,product(x.id))))throw Error('Participante não elegível para os itens do pedido.');
     o.person = p.id; o.status = 'pendente'; o.lines.forEach(x=>{ const r=x.candidates && x.candidates[p.id] || rule(p,product(x.id)); x.rate=r.rate; x.source=r.source; x.commission=round(x.value*r.rate/100); }); o.commission=round(o.lines.reduce((a,x)=>a+x.commission,0)); state().closing={reviewed:false,approved:false}; log('Conflito ' + id + ' resolvido para ' + p.name);
   }
-  function totals(owner) {
-    const rows=state().orders.filter(o=>!owner||o.person===owner), valid=rows.filter(o=>!['cancelada','conflito'].includes(o.status));
+  function totals(owner, filters) {
+    const f=filters||{};
+    const rows=state().orders.filter(o=>{const date=o.date.split('/').reverse().join('-'),p=person(o.person);return (!owner||o.person===owner)&&(!f.from||date>=f.from)&&(!f.to||date<=f.to)&&(!f.via||o.via===f.via)&&(!f.group||o.person&&p&&p.group===f.group)&&(!f.status||o.status===f.status);}), valid=rows.filter(o=>!['cancelada','conflito'].includes(o.status));
     const sum=(list,k)=>round(list.reduce((a,o)=>a+o[k],0));
     return { rows, revenue:sum(valid,'value'), commission:sum(valid,'commission'), pending:sum(valid.filter(o=>o.status==='pendente'),'commission'), approved:sum(valid.filter(o=>o.status==='aprovada'),'commission'), paid:round(valid.filter(o=>o.status==='paga').reduce((n,o)=>n+(o.paidCommission==null?o.commission:o.paidCommission),0)), adjustment:round(valid.reduce((n,o)=>n+(o.clawback||0),0)), count:valid.length, conflicts:rows.filter(o=>o.status==='conflito').length };
   }
